@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Summary · Anchorline Pilot{% endblock %}
+{% block body %}
+<div class="grid">
+  <div class="card kpi"><div class="l">Total value</div><div class="v">{{ equity|usd }}</div></div>
+  <div class="card kpi"><div class="l">Return since start</div><div class="v {{ 'up' if ret>=0 else 'down' }}">{{ ret|pct }}</div></div>
+  <div class="card kpi"><div class="l">Trades placed</div><div class="v">{{ n_trades }}</div></div>
+  <div class="card kpi"><div class="l">Closed (pilot) / target</div><div class="v">{{ counts.pilot.n }} / {{ counts.target }}</div></div>
+  <div class="card kpi"><div class="l">Closed-trade win rate</div><div class="v">{{ '—' if counts.win_rate_all is none else ('%.0f%%'|format(counts.win_rate_all*100)) }}</div>
+    <div class="muted">all closed trades incl. dry run</div></div>
+</div>
+<div class="card"><h2>System status</h2>
+  <p><span class="pill {{ status.state }}">{{ status.state }}</span>
+  {{ 'New entries paused by email; exits and reports continue.' if status.paused else 'Running unattended.' }}
+  Last cycle: {{ status.last_cycle.finished_at|dt if status.last_cycle else '—' }} · heartbeat {{ '%.0f'|format(status.heartbeat_age_s) if status.heartbeat_age_s is not none else '—' }}s ago.</p></div>
+<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(280px,1fr))">
+  <div class="card"><h2>Most trusted sources</h2><table>{% for s in top %}<tr><td>{{ s.source_id }}</td><td><b>{{ '%.2f'|format(s.trust) }}</b></td><td class="muted">{{ s.hits }}/{{ s.trials }} hits</td></tr>{% endfor %}</table></div>
+  <div class="card"><h2>Least trusted sources</h2><table>{% for s in bottom %}<tr><td>{{ s.source_id }}</td><td><b>{{ '%.2f'|format(s.trust) }}</b></td><td class="muted">{{ s.hits }}/{{ s.trials }} hits</td></tr>{% endfor %}</table></div>
+</div>
+<div class="card"><h2>Portfolio value</h2><canvas id="eq"></canvas></div>
+{% endblock %}
+{% block scripts %}
+<script>
+const H = {{ history|tojson }};
+if (H.length && window.Chart) {
+  const css = getComputedStyle(document.documentElement);
+  new Chart(document.getElementById('eq'), {type:'line', data:{labels:H.map(h=>new Date(h.ts).toLocaleString([], {month:'short', day:'numeric', hour:'2-digit', minute:'2-digit'})),
+    datasets:[{data:H.map(h=>h.equity), borderColor:css.getPropertyValue('--accent').trim(), pointRadius:0, tension:.2}]},
+    options:{plugins:{legend:{display:false}}, scales:{x:{ticks:{maxTicksLimit:8}}}}});
+}
+</script>
+{% endblock %}

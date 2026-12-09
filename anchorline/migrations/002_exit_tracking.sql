@@ -1,0 +1,6 @@
+ALTER TABLE trades ADD COLUMN exit_filled_qty REAL NOT NULL DEFAULT 0;
+ALTER TABLE trades ADD COLUMN exit_proceeds REAL NOT NULL DEFAULT 0;
+ALTER TABLE trades ADD COLUMN exit_attempt INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE trades ADD COLUMN submit_error TEXT;
+ALTER TABLE news_events ADD COLUMN event_type TEXT;
+ALTER TABLE news_events ADD COLUMN summary TEXT;

@@ -1,0 +1,65 @@
+import importlib
+from datetime import datetime
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+from anchorline import db, registry
+from anchorline import tradingcal as tc
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def make_app(tmp_path, monkeypatch, with_trade=False):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("RULES_PATH", str(tmp_path / "rules.yaml"))
+    monkeypatch.setenv("DISABLE_WATCHDOG", "1")
+    if with_trade:
+        from tests.test_email_and_report import _engine
+        from tests.test_engine import Clock, add_news
+        clock = Clock(datetime(2026, 12, 14, 10, 0, tzinfo=tc.NY))
+        eng, broker = _engine(tmp_path, clock)
+        add_news(broker, clock)
+        eng.ingest()
+        eng.decision_cycle()
+        import shutil
+        eng.conn.close()
+        shutil.copy(tmp_path / "e.db", tmp_path / "anchorline.db")
+        c = db.connect(tmp_path / "anchorline.db")
+        registry.seed_families(c, ROOT / "config" / "families.yaml", datetime.now(tc.UTC))
+        c.close()
+    else:
+        c = db.connect(tmp_path / "anchorline.db")
+        db.migrate(c)
+        registry.seed_sources(c, ROOT / "config" / "sources.yaml", datetime.now(tc.UTC))
+        registry.seed_families(c, ROOT / "config" / "families.yaml", datetime.now(tc.UTC))
+    import anchorline.web.app as webapp
+    importlib.reload(webapp)
+    return TestClient(webapp.app)
+
+
+def test_all_views_load_empty(tmp_path, monkeypatch):
+    c = make_app(tmp_path, monkeypatch)
+    for path in ("/", "/karthik", "/family", "/anand"):
+        r = c.get(path)
+        assert r.status_code == 200, path
+        assert "Not investment advice" in r.text
+    assert "Placeholder shares" in c.get("/family").text
+
+
+def test_health_reports_paper_and_db(tmp_path, monkeypatch):
+    c = make_app(tmp_path, monkeypatch)
+    r = c.get("/health")
+    assert r.status_code == 200  # startup grace
+    j = r.json()
+    assert j["paper_only"] is True and j["db"] == "ok" and j["broker_endpoint"].startswith("https://paper-api.")
+
+
+def test_views_show_trade_and_no_secrets(tmp_path, monkeypatch):
+    monkeypatch.setenv("ALPACA_API_SECRET_KEY", "SUPERSECRETVALUE123")
+    c = make_app(tmp_path, monkeypatch, with_trade=True)
+    k = c.get("/karthik").text
+    assert "AAPL" in k and "https://news.example.com/n1" in k
+    for path in ("/", "/karthik", "/family", "/anand", "/health"):
+        assert "SUPERSECRETVALUE123" not in c.get(path).text
+    assert "F14" in c.get("/family?id=F14").text or "Family 14" in c.get("/family?id=F14").text

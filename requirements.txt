@@ -1,0 +1,13 @@
+alpaca-py==0.45.0
+anthropic==2.18.0
+APScheduler==3.11.3
+exchange_calendars==4.13.4
+fastapi==0.166.0
+feedparser==6.0.14
+httpx==0.29.0
+Jinja2==3.1.6
+pydantic==2.14.4
+python-dotenv==1.2.4
+PyYAML==6.0.4
+uvicorn==0.56.0
+honcho==2.0.0

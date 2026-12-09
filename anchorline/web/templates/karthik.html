@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% block title %}Karthik view · Anchorline Pilot{% endblock %}
+{% block body %}
+<div class="grid">
+  <div class="card kpi"><div class="l">Portfolio value</div><div class="v">{{ equity|usd }}</div></div>
+  <div class="card kpi"><div class="l">Cash</div><div class="v">{{ cash|usd }}</div></div>
+  <div class="card kpi"><div class="l">Return since start</div><div class="v {{ 'up' if ret>=0 else 'down' }}">{{ ret|pct }}</div></div>
+  <div class="card kpi"><div class="l">Closed vs target</div><div class="v">{{ counts.pilot.n }} / {{ counts.target }}</div>
+    <div class="muted">{{ counts.dry_run.n }} dry-run closes not counted</div></div>
+  <div class="card kpi"><div class="l">Rules</div><div class="v" style="font-size:16px">v{{ rule_versions[0].version if rule_versions else 1 }} · {{ 'PAUSED' if rules.paused else 'entries on' }}</div>
+    <div class="muted">min score {{ rules.min_score }}, cap {{ (rules.max_position_pct*100)|round(0) }}%, buffer {{ (rules.cash_buffer_pct*100)|round(0) }}%</div></div>
+</div>
+
+<div class="card"><h2>Portfolio value history</h2><canvas id="eq"></canvas>
+  {% if not history %}<p class="muted">No snapshots yet — the worker records one every decision cycle.</p>{% endif %}</div>
+
+<div class="card">
+  <h2>Trades ({{ trades|length }})</h2>
+  <table>
+    <tr><th>Trade</th><th>Status</th><th>Entry</th><th>Exit</th><th>Net</th><th>Reason</th><th>News</th></tr>
+    {% for t in trades %}
+    <tr>
+      <td><b>{{ t.ticker }}</b> {{ t.side|upper }} {{ '%g'|format(t.filled_qty or t.qty) }}<br><span class="muted">{{ t.trade_id }} · {{ t.phase }}</span></td>
+      <td>{{ t.status }}{% if t.exit_reason %}<br><span class="muted">{{ t.exit_reason }}</span>{% endif %}</td>
+      <td>{{ t.entry_price|usd }}<br><span class="muted">{{ t.entry_ts|dt }}</span></td>
+      <td>{{ t.exit_price|usd }}<br><span class="muted">{% if t.exit_ts %}{{ t.exit_ts|dt }}{% else %}by {{ t.exit_deadline_ts|dt }}{% endif %}</span></td>
+      <td class="{{ 'up' if (t.net_return or 0)>=0 else 'down' }}">{{ t.net_return|pct }}{% if t.pnl_usd is not none %}<br>{{ t.pnl_usd|usd }}{% endif %}</td>
+      <td style="min-width:280px">
+        <b>{{ t.reason.event_type }}</b>: {{ t.reason.what_happened }}<br>
+        <i>Why:</i> {{ t.reason.why_it_moves_price }}
+        <details><summary>full reason</summary>
+          expected {{ t.reason.expected_direction }} {{ t.reason.expected_magnitude_pct }}% · confidence {{ t.reason.confidence }} · score {{ t.reason.score }} · weight {{ t.reason.target_weight }}<br>
+          entry: {{ t.reason.entry_rule }}<br>
+          exit: {{ t.reason.exit_rule.time_limit }}; TP +{{ (t.reason.exit_rule.take_profit_pct*100)|round(1) }}% / SL −{{ (t.reason.exit_rule.stop_loss_pct*100)|round(1) }}%<br>
+          source trust at entry: {% for s, v in t.trust_snapshot.items() %}{{ s }} {{ '%.2f'|format(v) }}{% if not loop.last %}, {% endif %}{% endfor %}<br>
+          orders: entry {{ t.entry_client_order_id }} / {{ t.entry_order_id or '—' }}{% if t.exit_order_id %}; exit {{ t.exit_order_id }}{% endif %} · rules v{{ t.reason.rules_version }}
+        </details>
+      </td>
+      <td>{% for n in t.reason.news %}<a href="{{ n.url }}" target="_blank" rel="noopener">{{ n.source_id }}</a><br>{% endfor %}</td>
+    </tr>
+    {% else %}<tr><td colspan="7" class="muted">No trades yet. A quiet day is valid: see the cycle log below for why nothing passed.</td></tr>{% endfor %}
+  </table>
+</div>
+
+<div class="card">
+  <h2>Daily system cost</h2>
+  <table><tr><th>Day (ET)</th><th>LLM</th><th>Hosting</th><th>Data</th><th>Total</th></tr>
+  {% for c in costs|reverse %}<tr><td>{{ c.day }}</td><td>{{ c.llm|usd }}</td><td>{{ c.hosting|usd }}</td><td>{{ c.data|usd }}</td><td><b>{{ c.total|usd }}</b></td></tr>
+  {% else %}<tr><td colspan="5" class="muted">No costs recorded yet.</td></tr>{% endfor %}</table>
+</div>
+
+<div class="card">
+  <h2>Source registry and trust</h2>
+  <table><tr><th>Source</th><th>Type</th><th>Prior</th><th>Trust</th><th>Trials</th><th>Hits</th><th>Status</th><th>Updated</th></tr>
+  {% for s in sources %}<tr><td>{{ s.source_id }}<br><span class="muted">{{ s.name }}</span></td><td>{{ s.type }}</td>
+    <td>{{ '%.2f'|format(s.prior_trust) }}</td><td><b>{{ '%.2f'|format(s.trust) }}</b></td><td>{{ s.trials }}</td><td>{{ s.hits }}</td>
+    <td>{{ s.status }}</td><td class="muted">{{ s.last_updated|dt }}</td></tr>{% endfor %}</table>
+  {% if trust_log %}<h2 style="margin-top:14px">Trust changes</h2>
+  <table>{% for l in trust_log %}<tr><td class="muted">{{ l.ts|dt }}</td><td>{{ l.source_id }}</td><td>{{ '%.2f'|format(l.old_trust) }} → <b>{{ '%.2f'|format(l.new_trust) }}</b></td><td>{{ l.reason }}</td></tr>{% endfor %}</table>{% endif %}
+</div>
+
+<div class="card"><h2>Lessons log</h2>
+  <table>{% for l in lessons %}<tr><td class="muted">{{ l.ts|dt }}</td><td>{{ l.text }}</td></tr>
+  {% else %}<tr><td class="muted">Lessons appear when trades close.</td></tr>{% endfor %}</table></div>
+
+<div class="card"><h2>Rule-change log</h2>
+  <table><tr><th>Ver</th><th>Effective</th><th>Applied</th><th>By</th><th>Change</th><th>Original text</th></tr>
+  {% for r in rule_versions %}<tr><td>v{{ r.version }}</td><td>{{ r.effective_at|dt }}</td><td class="muted">{{ r.applied_at|dt }}</td><td>{{ r.author }}</td>
+    <td><code>{{ r.diff_json }}</code></td><td><details><summary>show</summary><pre style="white-space:pre-wrap">{{ r.original_text }}</pre></details></td></tr>{% endfor %}</table>
+  <h2 style="margin-top:14px">Email log</h2>
+  <table><tr><th>When</th><th>Dir</th><th>From/To</th><th>Subject</th><th>Status</th><th>Detail</th></tr>
+  {% for e in emails %}<tr><td class="muted">{{ e.received_at|dt }}</td><td>{{ e.direction }}</td><td>{{ e.from_addr if e.direction=='in' else e.to_addr }}</td><td>{{ e.subject }}</td><td>{{ e.status }}</td><td class="muted">{{ e.reason or '' }}</td></tr>
+  {% else %}<tr><td colspan="6" class="muted">No emails yet.</td></tr>{% endfor %}</table>
+</div>
+
+<div class="card"><h2>Recent decision cycles</h2>
+  <table>{% for c in cycles %}<tr><td class="muted">{{ c.finished_at|dt }}</td><td>{{ c.line }}</td></tr>{% else %}<tr><td class="muted">No cycles yet.</td></tr>{% endfor %}</table>
+  <h2 style="margin-top:14px">Risk-gate rejections</h2>
+  <table>{% for g in gates %}<tr><td class="muted">{{ g.ts|dt }}</td><td>{{ g.ticker }} {{ g.purpose }}</td><td>{% for f in g.failures %}<code>{{ f[0] }}</code> {{ f[1] }}<br>{% endfor %}</td></tr>
+  {% else %}<tr><td class="muted">None.</td></tr>{% endfor %}</table></div>
+{% endblock %}
+{% block scripts %}
+<script>
+const H = {{ history|tojson }};
+if (H.length && window.Chart) {
+  const css = getComputedStyle(document.documentElement);
+  new Chart(document.getElementById('eq'), {type:'line', data:{labels:H.map(h=>new Date(h.ts).toLocaleString([], {month:'short', day:'numeric', hour:'2-digit', minute:'2-digit'})),
+    datasets:[{label:'Portfolio value ($)', data:H.map(h=>h.equity), borderColor:css.getPropertyValue('--accent').trim(), pointRadius:0, tension:.2}]},
+    options:{plugins:{legend:{display:false}}, scales:{x:{ticks:{maxTicksLimit:8}}}}});
+}
+</script>
+{% endblock %}

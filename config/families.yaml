@@ -1,0 +1,46 @@
+placeholder: true
+note: PLACEHOLDER equal 1/14 shares until Anchorline supplies the real table. Edit
+  this file and redeploy (or restart) to update.
+families:
+- family_id: F01
+  name: Family 01
+  share: 0.071429
+- family_id: F02
+  name: Family 02
+  share: 0.071429
+- family_id: F03
+  name: Family 03
+  share: 0.071429
+- family_id: F04
+  name: Family 04
+  share: 0.071429
+- family_id: F05
+  name: Family 05
+  share: 0.071429
+- family_id: F06
+  name: Family 06
+  share: 0.071429
+- family_id: F07
+  name: Family 07
+  share: 0.071429
+- family_id: F08
+  name: Family 08
+  share: 0.071429
+- family_id: F09
+  name: Family 09
+  share: 0.071429
+- family_id: F10
+  name: Family 10
+  share: 0.071429
+- family_id: F11
+  name: Family 11
+  share: 0.071429
+- family_id: F12
+  name: Family 12
+  share: 0.071429
+- family_id: F13
+  name: Family 13
+  share: 0.071429
+- family_id: F14
+  name: Family 14
+  share: 0.071429

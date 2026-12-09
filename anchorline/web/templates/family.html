@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Family view · Anchorline Pilot{% endblock %}
+{% block body %}
+{% if sel and sel.is_placeholder %}<div class="note"><b>Placeholder shares.</b> Every family is shown at an equal 1/14 share until Anchorline supplies the real share table (config/families.yaml).</div>{% endif %}
+<div class="card">
+  <form method="get" action="/family"><label>Family&nbsp;
+    <select name="id" onchange="this.form.submit()">
+      {% for f in families %}<option value="{{ f.family_id }}" {{ 'selected' if sel and f.family_id==sel.family_id }}>{{ f.name }}</option>{% endfor %}
+    </select></label> <noscript><button>Show</button></noscript></form>
+</div>
+{% if sel %}
+<div class="grid">
+  <div class="card kpi"><div class="l">{{ sel.name }} share</div><div class="v">{{ '%.2f'|format(sel.share*100) }}%</div></div>
+  <div class="card kpi"><div class="l">Value of share</div><div class="v">{{ (equity*sel.share)|usd }}</div></div>
+  <div class="card kpi"><div class="l">Return since start</div><div class="v {{ 'up' if ret>=0 else 'down' }}">{{ ret|pct }}</div></div>
+</div>
+<div class="card"><h2>{{ sel.name }}'s share of the portfolio over time</h2><canvas id="fam"></canvas>
+  {% if not series %}<p class="muted">No portfolio snapshots yet.</p>{% endif %}</div>
+{% endif %}
+{% endblock %}
+{% block scripts %}
+<script>
+const S = {{ series|tojson }};
+if (S.length && window.Chart) {
+  const css = getComputedStyle(document.documentElement);
+  new Chart(document.getElementById('fam'), {type:'line', data:{labels:S.map(p=>new Date(p.ts).toLocaleString([], {month:'short', day:'numeric', hour:'2-digit', minute:'2-digit'})),
+    datasets:[{label:'Value ($)', data:S.map(p=>p.value), borderColor:css.getPropertyValue('--accent').trim(), pointRadius:0, tension:.2}]},
+    options:{plugins:{legend:{display:false}}, scales:{x:{ticks:{maxTicksLimit:8}}}}});
+}
+</script>
+{% endblock %}

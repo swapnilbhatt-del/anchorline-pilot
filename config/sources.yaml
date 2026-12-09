@@ -1,0 +1,49 @@
+# Source registry seed. The system adds unseen Alpaca News outlets automatically
+# (prior 0.50). Trust then moves with outcomes (anchorline/learning/trust.py).
+# prior_trust is a starting belief in [0.15, 0.90], not a measured hit rate.
+sources:
+  - source_id: alpaca:benzinga
+    name: Benzinga via Alpaca News API
+    type: news_wire
+    url: https://data.alpaca.markets/v1beta1/news
+    prior_trust: 0.55
+    notes: Fast wire; mixes hard news with recaps/listicles (pre-filtered).
+  - source_id: edgar:8-K
+    name: SEC EDGAR current 8-K filings
+    type: regulatory_filing
+    url: https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&type=8-K
+    prior_trust: 0.60
+    notes: Primary source for material events (earnings 2.02, M&A 1.01/2.01, exec changes 5.02).
+  - source_id: edgar:4
+    name: SEC EDGAR Form 4 insider transactions
+    type: regulatory_filing
+    url: https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&type=4
+    prior_trust: 0.40
+    notes: Insider buys are weak short-horizon signals; low prior.
+  - source_id: edgar:10-Q
+    name: SEC EDGAR 10-Q quarterly reports
+    type: regulatory_filing
+    url: https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&type=10-Q
+    prior_trust: 0.45
+  - source_id: edgar:10-K
+    name: SEC EDGAR 10-K annual reports
+    type: regulatory_filing
+    url: https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&type=10-K
+    prior_trust: 0.40
+  - source_id: edgar:6-K
+    name: SEC EDGAR 6-K foreign issuer reports (US-listed ADRs)
+    type: regulatory_filing
+    url: https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&type=6-K
+    prior_trust: 0.45
+  - source_id: fed:press
+    name: Federal Reserve press releases (RSS)
+    type: regulator
+    url: https://www.federalreserve.gov/feeds/press_all.xml
+    prior_trust: 0.50
+    notes: Macro; maps only to broad US ETFs (SPY, QQQ, TLT, XLF, IWM).
+  - source_id: bls:releases
+    name: Bureau of Labor Statistics latest releases (RSS)
+    type: regulator
+    url: https://www.bls.gov/feed/bls_latest.rss
+    prior_trust: 0.45
+    notes: CPI/PPI/jobs releases; macro ETFs only.

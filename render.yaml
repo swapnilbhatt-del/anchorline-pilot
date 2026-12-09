@@ -1,0 +1,49 @@
+# Render Blueprint: one always-on Starter web service (dashboard + worker) with a 1 GB persistent disk.
+# Secrets are marked sync:false -> you enter them in the Render dashboard; they never live in git.
+services:
+  - type: web
+    name: anchorline-pilot
+    runtime: docker
+    plan: starter
+    region: virginia
+    autoDeploy: true
+    healthCheckPath: /health
+    disk:
+      name: anchorline-data
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      - key: ALPACA_BASE_URL
+        value: https://paper-api.alpaca.markets
+      - key: DATA_DIR
+        value: /data
+      - key: RULES_PATH
+        value: /data/rules.yaml
+      - key: LLM_MODEL
+        value: claude-opus-5-5
+      - key: REPORT_TO
+        value: squad_1@pg27.mesaschool.co
+      - key: COMMAND_FROM
+        value: squad_1@pg27.mesaschool.co
+      - key: IMAP_HOST
+        value: imap.gmail.com
+      - key: SMTP_HOST
+        value: smtp.gmail.com
+      - key: SMTP_PORT
+        value: "465"
+      - key: HOSTING_USD_PER_DAY
+        value: "0.24"
+      - key: ALPACA_API_KEY_ID
+        sync: false
+      - key: ALPACA_API_SECRET_KEY
+        sync: false
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: SENDER_EMAIL
+        sync: false
+      - key: SENDER_APP_PASSWORD
+        sync: false
+      - key: EDGAR_USER_AGENT
+        sync: false
+      - key: PUBLIC_URL
+        sync: false

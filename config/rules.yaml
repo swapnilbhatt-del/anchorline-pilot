@@ -1,0 +1,45 @@
+# Anchorline News-Driven Pilot — versioned rules.
+# The worker copies this seed to $RULES_PATH on the persistent volume on first start
+# and appends new versions there when Karthik's emails change a rule.
+# Hard rules (paper only, news-backed entries, 3-trading-day exit, 10% cap,
+# no margin/short, cash buffer >= 5%) are enforced in code (anchorline/config.py
+# HARD_LIMITS + risk gate) and cannot be changed here or by email.
+versions:
+  - version: 1
+    effective_at: "2026-12-09T00:00:00+05:30"
+    applied_at: "2026-12-09T00:00:00+05:30"
+    author: initial
+    email_message_id: null
+    original_text: "Initial rules from the pilot brief."
+    diff: {}
+    rules:
+      pilot_start: "2026-12-14"
+      pilot_end: "2026-12-18"
+      paused: false
+      max_position_pct: 0.10
+      cash_buffer_pct: 0.05
+      max_orders_per_day: 20
+      min_score: 0.30
+      base_weight: 0.03
+      max_hold_trading_days: 3
+      take_profit_pct: 0.04
+      stop_loss_pct: 0.03
+      limit_band_bps: 20
+      no_entry_minutes_before_close: 30
+      max_event_age_minutes: 90
+      flatten_on_window_end: true
+      blocked_tickers: []
+      allowed_event_types:
+        - earnings
+        - guidance
+        - m_and_a
+        - regulatory
+        - product
+        - legal
+        - management
+        - analyst
+        - contract
+        - insider
+        - macro
+        - other
+      source_status: {}

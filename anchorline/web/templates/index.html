@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block body %}
+<div class="grid">
+  <div class="card kpi"><div class="l">Portfolio value</div><div class="v">{{ equity|usd }}</div></div>
+  <div class="card kpi"><div class="l">Return since start</div><div class="v {{ 'up' if ret>=0 else 'down' }}">{{ ret|pct }}</div></div>
+  <div class="card kpi"><div class="l">Closed trades (pilot)</div><div class="v">{{ counts.pilot.n }} / {{ counts.target }}</div></div>
+</div>
+<div class="card">
+  <h2>Views</h2>
+  <p><a href="/karthik">Karthik — full picture</a>: every trade with its reason and news links, portfolio history, daily system cost, rule-change log, source trust.</p>
+  <p><a href="/family">Family view</a>: one family's share of the portfolio over time (family selector).</p>
+  <p><a href="/anand">Mr Anand — summary</a>: value, return, trade count, win rate, best and worst sources, system status.</p>
+  <p><a href="/health">/health</a>: machine-readable status of the web app, database and trading worker.</p>
+</div>
+{% endblock %}
