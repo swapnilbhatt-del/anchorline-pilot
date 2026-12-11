@@ -4,6 +4,7 @@ Secrets go straight from .env to Render's API; this script never prints them.
 
     python -m scripts.render_deploy            # create/update Postgres + web service, trigger deploy
     python -m scripts.render_deploy --status   # show service + latest deploy status
+    python -m scripts.render_deploy --logs 100 [--grep=text]   # recent service logs (secrets scrubbed)
 """
 from __future__ import annotations
 
@@ -132,8 +133,23 @@ def status(c):
           f"latest deploy={d.get('id')} status={d.get('status')} commit={(d.get('commit') or {}).get('id', '')[:7]}")
 
 
+def logs(c, n: int = 80, text: str | None = None):
+    s = find_service(c)
+    params = [("ownerId", owner_id(c)), ("resource", s["id"]), ("limit", str(n)), ("direction", "backward")]
+    if text:
+        params.append(("text", text))
+    data = call(c, "GET", "/logs", params=params)
+    for line in reversed(data.get("logs", [])):
+        print(scrub(f"{line.get('timestamp', '')[:19]} {line.get('message', '')}")[:400])
+
+
 def main():
     with client() as c:
+        if "--logs" in sys.argv:
+            i = sys.argv.index("--logs")
+            logs(c, int(sys.argv[i + 1]) if len(sys.argv) > i + 1 and sys.argv[i + 1].isdigit() else 80,
+                 next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--grep=")), None))
+            return
         if "--status" in sys.argv:
             status(c)
             return

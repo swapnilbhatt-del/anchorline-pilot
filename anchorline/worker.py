@@ -85,7 +85,7 @@ def guarded(name, fn, *, market_only=False):
             fn()
         except Exception:
             log.exception("job %s failed", name)
-    run.__name__ = name
+    run.__name__ = run.__qualname__ = name
     return run
 
 
