@@ -38,7 +38,7 @@ cp .env.example .env        # fill in values; .env is git-ignored
 
 Offline dashboard demo (synthetic data, fake broker): `python -m scripts.demo_seed ./demo-data`, then run uvicorn with `DATA_DIR=./demo-data`.
 
-Cloud (Render, $0): `render.yaml` defines a free web service (Docker) plus a free Postgres used only for state snapshots, since free services have no disk ([anchorline/statesync.py](anchorline/statesync.py)). The worker pings its own `/health` every 4 minutes so the free service never sleeps. Secrets marked `sync: false` are set in Render, never in git.
+Cloud (Render, $0): `render.yaml` defines a free web service (Docker) plus a free Postgres used only for state snapshots, since free services have no disk ([anchorline/statesync.py](anchorline/statesync.py)). The worker pings its own `/health` every 4 minutes so the free service never sleeps. Secrets marked `sync: false` are set in Render, never in git. Live: https://anchorline-pilot.onrender.com. Deploy/redeploy, status and logs: `python -m scripts.render_deploy [--status | --logs 100]` (reads secrets from `.env`, never prints them).
 
 ## Hard rules and how they are enforced in code
 
