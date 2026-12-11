@@ -18,7 +18,7 @@ from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.interval import IntervalTrigger
 from dotenv import load_dotenv
 
-from anchorline import db, registry, report
+from anchorline import db, registry, report, statesync
 from anchorline import tradingcal as tc
 from anchorline.config import load_settings
 from anchorline.engine import Engine
@@ -140,7 +140,25 @@ def main() -> None:
     except Exception:
         log.exception("startup reconcile failed; continuing, will retry every cycle")
 
-    sched = BlockingScheduler(timezone=tc.NY, executors={"default": ThreadPoolExecutor(1), "mail": ThreadPoolExecutor(1)},
+    # Free hosting support: snapshot state to Postgres (no persistent disk) and keep the service awake.
+    state_store, data_dir, rules_path = statesync.from_env()
+    snap_sha: dict = {}
+
+    def snapshot_state():
+        if state_store is not None:
+            up = statesync.snapshot(state_store, data_dir, rules_path, snap_sha)
+            if up:
+                log.info(json.dumps({"evt": "state_snapshot", "uploaded": up}))
+
+    self_url = (os.environ.get("RENDER_EXTERNAL_URL") or public_url).rstrip("/")
+
+    def keepalive():
+        if self_url:
+            import httpx
+            httpx.get(f"{self_url}/health", timeout=20)
+
+    sched = BlockingScheduler(timezone=tc.NY, executors={"default": ThreadPoolExecutor(1), "mail": ThreadPoolExecutor(1),
+                                                         "aux": ThreadPoolExecutor(1)},
                               job_defaults={"coalesce": True, "max_instances": 1, "misfire_grace_time": 120})
     wk = "mon-fri"
     sched.add_job(guarded("heartbeat", heartbeat), IntervalTrigger(seconds=60), executor="mail")
@@ -154,9 +172,17 @@ def main() -> None:
     sched.add_job(guarded("time_exit_sweep", engine.price_exit_check, market_only=True),
                   CronTrigger(day_of_week=wk, hour=15, minute="45,46,50,52,54", timezone=tc.NY))
     sched.add_job(guarded("end_of_day", engine.end_of_day), CronTrigger(day_of_week=wk, hour=16, minute=10, timezone=tc.NY))
+    if state_store is not None:
+        sched.add_job(guarded("snapshot_state", snapshot_state), IntervalTrigger(minutes=1), executor="aux")
+    if self_url:
+        sched.add_job(guarded("keepalive", keepalive), IntervalTrigger(minutes=4), executor="aux")
 
     def stop(*_):
-        log.info("shutdown signal; stopping scheduler")
+        log.info("shutdown signal; final state snapshot, then stopping scheduler")
+        try:
+            snapshot_state()
+        except Exception:
+            log.exception("final snapshot failed")
         sched.shutdown(wait=False)
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)

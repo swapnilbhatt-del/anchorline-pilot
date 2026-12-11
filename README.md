@@ -10,7 +10,7 @@ An autonomous, news-driven trading system for US stocks on an **Alpaca paper acc
 ## Architecture
 
 ```
- Alpaca News ─┐                      ┌───────────── one Render container, persistent disk at /data ─────────────┐
+ Alpaca News ─┐                      ┌──── one free Render container; state snapshotted to free Postgres ───────┐
  SEC EDGAR ───┼─► ingest ─► dedupe ─►│ worker (APScheduler, America/New_York + Asia/Kolkata triggers)           │
  Fed / BLS ───┘                      │  classify (Gemini or Claude, strict JSON) → tradable filter → score → size         │
                                      │  → RISK GATE → limit order (client_order_id) ──────────────► Alpaca PAPER │
@@ -38,7 +38,7 @@ cp .env.example .env        # fill in values; .env is git-ignored
 
 Offline dashboard demo (synthetic data, fake broker): `python -m scripts.demo_seed ./demo-data`, then run uvicorn with `DATA_DIR=./demo-data`.
 
-Cloud (Render): push to GitHub → Render **New → Blueprint** → pick the repo (uses [render.yaml](render.yaml): Starter web service, Docker, 1 GB disk at `/data`, health check `/health`) → enter the `sync: false` secrets in the Render dashboard. Starter instances do not sleep.
+Cloud (Render, $0): `render.yaml` defines a free web service (Docker) plus a free Postgres used only for state snapshots, since free services have no disk ([anchorline/statesync.py](anchorline/statesync.py)). The worker pings its own `/health` every 4 minutes so the free service never sleeps. Secrets marked `sync: false` are set in Render, never in git.
 
 ## Hard rules and how they are enforced in code
 
@@ -95,7 +95,7 @@ Heartbeat 60 s · inbox 2 min · ingest every 2 min 08:00–16:00 ET · decision
 - Price exits are checked every 2 minutes in software, so a stop can slip.
 - Long-only: bearish news is logged but never traded.
 - EDGAR's current-filings feed gives the filing summary, not the full document text.
-- SQLite on one disk: one instance only (fine for this pilot).
+- SQLite on one instance, snapshotted to Postgres every minute: a crash can lose up to ~1 minute of local records (Alpaca orders are still reconciled). Free Render instances are slow (0.1 CPU) and may restart at any time.
 - Gemini free tier: low rate limits and Google may use free-tier prompts to improve its products (prompts contain only public news text, never secrets); newest Flash models are often overloaded, hence the fallback chain.
 - Family shares are placeholders (equal 1/14) until Anchorline supplies the table.
 
