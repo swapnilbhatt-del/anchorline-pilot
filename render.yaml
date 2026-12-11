@@ -20,7 +20,7 @@ services:
       - key: RULES_PATH
         value: /data/rules.yaml
       - key: LLM_MODEL
-        value: claude-opus-5-5
+        value: gemini-3.8-flash,gemini-3.7-flash,gemini-3.5-flash
       - key: REPORT_TO
         value: squad_1@pg27.mesaschool.co
       - key: COMMAND_FROM
@@ -36,8 +36,6 @@ services:
       - key: ALPACA_API_KEY_ID
         sync: false
       - key: ALPACA_API_SECRET_KEY
-        sync: false
-      - key: ANTHROPIC_API_KEY
         sync: false
       - key: GEMINI_API_KEY
         sync: false
