@@ -132,3 +132,69 @@ def test_alpaca_broker_accepts_real_paper_client(tmp_path):
 
     s = replace(settings(tmp_path), alpaca_key_id="PKTEST", alpaca_secret="secret")
     AlpacaBroker(s)  # constructs offline; raises PaperOnlyError if the guard misreads the URL
+
+
+def test_gemini_adapter_maps_response(monkeypatch):
+    from types import SimpleNamespace
+
+    from anchorline.llm import CLASSIFY_SYSTEM, LLM, Classification, TickerCall
+    c = Classification(is_actionable=True, event_type="earnings", what_happened="x", why_it_moves_price="y",
+                       time_horizon_days=2, calls=[TickerCall(ticker="AAPL", direction="up",
+                                                              expected_magnitude_pct=3, confidence=0.6)],
+                       injection_suspected=False)
+    seen = {}
+
+    class Models:
+        def generate_content(self, model, contents, config):
+            seen["schema"] = config.response_schema
+            return SimpleNamespace(parsed=c, text=c.model_dump_json(), model_version=model,
+                                   candidates=[SimpleNamespace(finish_reason="STOP")],
+                                   usage_metadata=SimpleNamespace(prompt_token_count=1000, candidates_token_count=200,
+                                                                  thoughts_token_count=100))
+    llm = LLM("gemini-test-flash")
+    llm._clients["gemini"] = SimpleNamespace(models=Models())
+    r = llm.run(CLASSIFY_SYSTEM, "news", Classification)
+    assert r.ok and r.parsed.calls[0].ticker == "AAPL" and seen["schema"] is Classification
+    assert r.input_tokens == 1000 and r.output_tokens == 300 and r.cost_usd > 0
+
+    class Blocked(Models):
+        def generate_content(self, model, contents, config):
+            return SimpleNamespace(parsed=None, text="", model_version=model,
+                                   candidates=[SimpleNamespace(finish_reason="SAFETY")],
+                                   usage_metadata=SimpleNamespace(prompt_token_count=10, candidates_token_count=0,
+                                                                  thoughts_token_count=0))
+    llm._clients["gemini"] = SimpleNamespace(models=Blocked())
+    r = llm.run(CLASSIFY_SYSTEM, "news", Classification)
+    assert not r.ok and r.error == "refusal"
+
+
+def test_llm_falls_back_to_next_model_on_overload():
+    from types import SimpleNamespace
+
+    from anchorline.llm import LLM, RuleChangeItem, RuleEmailParse
+    ok = RuleEmailParse(intent="pause", changes=[RuleChangeItem(key="paused", value_json="true")],
+                        requested_effective_time_iso="", ambiguous=False, clarification_question="", summary="s")
+    tried = []
+
+    class Models:
+        def generate_content(self, model, contents, config):
+            tried.append(model)
+            if model == "gemini-busy":
+                raise RuntimeError("503 UNAVAILABLE. high demand")
+            return SimpleNamespace(parsed=ok, text=ok.model_dump_json(), model_version=model,
+                                   candidates=[SimpleNamespace(finish_reason="STOP")],
+                                   usage_metadata=SimpleNamespace(prompt_token_count=5, candidates_token_count=5,
+                                                                  thoughts_token_count=0))
+    llm = LLM("gemini-busy, gemini-ok")
+    llm._clients["gemini"] = SimpleNamespace(models=Models())
+    r = llm.run("sys", "p", RuleEmailParse)
+    assert r.ok and r.model == "gemini-ok" and tried == ["gemini-busy", "gemini-ok"]
+
+    class AuthFail(Models):
+        def generate_content(self, model, contents, config):
+            tried.append(model)
+            raise RuntimeError("401 UNAUTHENTICATED")
+    tried.clear()
+    llm._clients["gemini"] = SimpleNamespace(models=AuthFail())
+    r = llm.run("sys", "p", RuleEmailParse)
+    assert not r.ok and tried == ["gemini-busy"]  # non-retryable errors do not burn through the chain

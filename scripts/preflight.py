@@ -35,13 +35,17 @@ def main() -> int:
     @check("env: required variables present")
     def _():
         missing = [k for k, v in {"ALPACA_API_KEY_ID": s.alpaca_key_id, "ALPACA_API_SECRET_KEY": s.alpaca_secret,
-                                  "ANTHROPIC_API_KEY": s.anthropic_api_key, "SENDER_EMAIL": s.sender_email,
+                                  "SENDER_EMAIL": s.sender_email,
                                   "SENDER_APP_PASSWORD": s.sender_app_password}.items() if not v]
+        import os
+        llm_key = "GEMINI_API_KEY" if s.llm_model.startswith("gemini") else "ANTHROPIC_API_KEY"
+        if not os.environ.get(llm_key) or os.environ[llm_key].startswith("your-"):
+            missing.append(llm_key)
         if missing:
             raise RuntimeError("missing: " + ", ".join(missing))
         if "contact@example.com" in s.edgar_user_agent or "@" not in s.edgar_user_agent:
             raise RuntimeError("EDGAR_USER_AGENT needs a real contact email (SEC policy)")
-        return "all set"
+        return f"all set (model {s.llm_model})"
 
     @check("alpaca: paper account reachable")
     def _():

@@ -10,6 +10,7 @@ import json
 import logging
 import os
 import re
+import threading
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Callable, Literal
@@ -26,6 +27,8 @@ PRICES = {
     "claude-sonnet-5-5": (2.00, 10.00, 0.10),
     "claude-haiku-5-5": (0.10, 0.50, 0.01),
 }
+# Gemini list-price estimates per MTok (input, output, cached input), matched by name; free-tier use costs $0.
+GEMINI_PRICES = [("flash-lite", (0.10, 0.40, 0.025)), ("flash", (0.30, 2.50, 0.075)), ("pro", (1.25, 10.00, 0.31))]
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 
 EVENT_TYPES = ["earnings", "guidance", "m_and_a", "regulatory", "product", "legal", "management", "analyst",
@@ -95,6 +98,10 @@ value, set ambiguous=true and write one short clarification_question. requested_
 unless the email names a specific time (then ISO 8601 with offset). Do not invent changes."""
 
 
+_RETRYABLE = re.compile(r"\b(429|500|502|503|504|529|404)\b|overloaded|UNAVAILABLE|RESOURCE_EXHAUSTED|NOT_FOUND|timed? ?out",
+                        re.IGNORECASE)
+
+
 @dataclass
 class LLMResult:
     ok: bool
@@ -108,8 +115,14 @@ class LLMResult:
     raw_json: str | None
 
 
+def _price(model: str):
+    if model.startswith("gemini"):
+        return next((p for k, p in GEMINI_PRICES if k in model), GEMINI_PRICES[-1][1])
+    return PRICES.get(model, PRICES["claude-opus-5-5"])
+
+
 def cost_usd(model: str, usage) -> float:
-    pin, pout, pcache = PRICES.get(model, PRICES["claude-opus-5-5"])
+    pin, pout, pcache = _price(model)
     inp = getattr(usage, "input_tokens", 0) or 0
     out = getattr(usage, "output_tokens", 0) or 0
     cread = getattr(usage, "cache_read_input_tokens", 0) or 0
@@ -117,7 +130,7 @@ def cost_usd(model: str, usage) -> float:
     return (inp * pin + out * pout + cread * pcache + cwrite * pin * 1.25) / 1e6
 
 
-_SECRET_PATTERNS = [re.compile(r"sk-ant-[A-Za-z0-9_\-]{10,}"), re.compile(r"\bPK[A-Z0-9]{16,}\b"),
+_SECRET_PATTERNS = [re.compile(r"sk-ant-[A-Za-z0-9_\-]{10,}"), re.compile(r"AIza[0-9A-Za-z_\-]{30,}"), re.compile(r"\bPK[A-Z0-9]{16,}\b"),
                     re.compile(r"\bAK[A-Z0-9]{16,}\b")]
 
 
@@ -153,18 +166,66 @@ class LLM:
     """Thin wrapper; `call` can be injected in tests."""
 
     def __init__(self, model: str = "claude-opus-5-5", call: Callable | None = None):
-        self.model = model
+        # model may be a comma-separated fallback list, e.g. "gemini-3.8-flash,gemini-3.5-flash"
+        self.models = [m.strip() for m in model.split(",") if m.strip()]
+        self.model = self.models[0]
         self._call = call
         self._client = None
+        self._clients: dict[str, object] = {}
+        self._lock = threading.Lock()
 
-    def _client_call(self, system: str, prompt: str, schema: type[BaseModel], max_tokens: int):
+    @staticmethod
+    def provider_of(model: str) -> str:
+        return "gemini" if model.startswith("gemini") else "anthropic"
+
+    @property
+    def provider(self) -> str:
+        return self.provider_of(self.model)
+
+    def _gemini_call(self, model: str, system: str, prompt: str, schema: type[BaseModel], max_tokens: int):
+        """Gemini with a JSON response schema, adapted to the same response shape as the Claude path."""
+        from types import SimpleNamespace
+
+        from google import genai
+        from google.genai import types
+        with self._lock:
+            client = self._client or self._clients.get("gemini")
+            if client is None:
+                client = self._clients["gemini"] = genai.Client(http_options=types.HttpOptions(timeout=90_000))
+        r = client.models.generate_content(
+            model=model, contents=prompt,
+            config=types.GenerateContentConfig(
+                system_instruction=system, temperature=0.2, max_output_tokens=max(max_tokens, 8000),
+                response_mime_type="application/json", response_schema=schema))
+        u = r.usage_metadata
+        cand = (r.candidates or [None])[0]
+        fr = str(getattr(cand, "finish_reason", "") or "")
+        stop = ("max_tokens" if "MAX_TOKENS" in fr else
+                "refusal" if (cand is None or any(x in fr for x in ("SAFETY", "PROHIBITED", "BLOCKLIST", "RECITATION")))
+                else "end_turn")
+        parsed = r.parsed if isinstance(r.parsed, schema) else None
+        text = r.text if stop == "end_turn" else ""
+        return SimpleNamespace(
+            model=getattr(r, "model_version", None) or model, stop_reason=stop, parsed_output=parsed,
+            content=[SimpleNamespace(type="text", text=text or "")],
+            usage=SimpleNamespace(input_tokens=getattr(u, "prompt_token_count", 0) or 0,
+                                  output_tokens=(getattr(u, "candidates_token_count", 0) or 0)
+                                  + (getattr(u, "thoughts_token_count", 0) or 0),
+                                  cache_read_input_tokens=0, cache_creation_input_tokens=0))
+
+    def _client_call(self, system: str, prompt: str, schema: type[BaseModel], max_tokens: int, model: str | None = None):
+        model = model or self.model
         if self._call:
             return self._call(system=system, prompt=prompt, schema=schema)
-        if self._client is None:
-            import anthropic
-            self._client = anthropic.Anthropic(max_retries=3, timeout=90)
-        return self._client.beta.messages.parse(
-            model=self.model,
+        if self.provider_of(model) == "gemini":
+            return self._gemini_call(model, system, prompt, schema, max_tokens)
+        with self._lock:
+            client = self._clients.get("anthropic")
+            if client is None:
+                import anthropic
+                client = self._clients["anthropic"] = anthropic.Anthropic(max_retries=3, timeout=90)
+        return client.beta.messages.parse(
+            model=model,
             max_tokens=max_tokens,
             betas=[FALLBACK_BETA],
             fallbacks="default",
@@ -176,11 +237,21 @@ class LLM:
 
     def run(self, system: str, prompt: str, schema: type[BaseModel], max_tokens: int = 4000) -> LLMResult:
         red = redact(prompt)
-        try:
-            resp = self._client_call(system, prompt, schema, max_tokens)
-        except Exception as e:  # network/API errors -> invalid result, never a trade
-            log.exception("llm call failed")
-            return LLMResult(False, None, f"api_error: {type(e).__name__}: {e}"[:500], self.model, 0, 0, 0.0, red, None)
+        errors = []
+        resp = None
+        for model in self.models:
+            try:
+                resp = self._client_call(system, prompt, schema, max_tokens, model)
+                break
+            except Exception as e:  # network/API errors -> try the next model, else invalid result (never a trade)
+                msg = f"{model}: {type(e).__name__}: {e}"
+                errors.append(msg[:200])
+                if not _RETRYABLE.search(str(e)):
+                    break
+                log.warning("llm %s unavailable, trying next model: %s", model, msg[:160])
+        if resp is None:
+            log.error("llm call failed: %s", errors)
+            return LLMResult(False, None, ("api_error: " + " | ".join(errors))[:500], self.model, 0, 0, 0.0, red, None)
         model = getattr(resp, "model", self.model) or self.model
         usage = getattr(resp, "usage", None)
         inp = getattr(usage, "input_tokens", 0) or 0

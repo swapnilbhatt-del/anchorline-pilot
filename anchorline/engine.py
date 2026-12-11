@@ -5,6 +5,8 @@ for classification; the time exit, sizing and the risk gate are deterministic.
 """
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
+
 import json
 import logging
 import re
@@ -28,6 +30,7 @@ UTC = timezone.utc
 
 MAX_CLASSIFY_PER_CYCLE = 15
 MAX_CLASSIFY_PER_DAY = 400
+LLM_CONCURRENCY = 4
 ENTRY_ORDER_TTL = timedelta(minutes=5)
 EXIT_ORDER_TTL = timedelta(minutes=3)
 PENDING_NO_BROKER_TTL = timedelta(minutes=3)
@@ -394,7 +397,7 @@ class Engine:
         budget = max(0, min(MAX_CLASSIFY_PER_CYCLE, MAX_CLASSIFY_PER_DAY - used_today))
         events = self.conn.execute("SELECT * FROM news_events WHERE status='new' ORDER BY first_published_at DESC").fetchall()
         muted = {k: v for k, v in (r.get("source_status") or {}).items()}
-        proposals = []
+        proposals, queue = [], []
         for ev in events:
             srcs = json.loads(ev["source_ids_json"])
             is_macro = all(s.startswith(MACRO_SOURCES) for s in srcs)
@@ -418,7 +421,11 @@ class Engine:
             budget -= 1
             items = self._items(ev["event_id"])
             prompt = news_prompt({"event_id": ev["event_id"], "symbols": tradable}, items)
-            res = self.llm.run(CLASSIFY_SYSTEM, prompt, Classification)
+            queue.append((ev, is_macro, tradable, active, items, prompt))
+        # LLM calls run in parallel (slow providers); every DB write below stays on this thread.
+        with ThreadPoolExecutor(max_workers=LLM_CONCURRENCY) as pool:
+            results = list(pool.map(lambda q: self.llm.run(CLASSIFY_SYSTEM, q[5], Classification), queue))
+        for (ev, is_macro, tradable, active, items, prompt), res in zip(queue, results):
             out["classified"] += 1
             self.record_cost("llm", res.cost_usd, f"classify {ev['event_id']} {res.model} in={res.input_tokens} out={res.output_tokens}")
             self.conn.execute("INSERT INTO classifications(event_id, ts, model, prompt_redacted, output_json, valid, error,"

@@ -1,6 +1,6 @@
 # Anchorline Capital — News-Driven Pilot
 
-An autonomous, news-driven trading system for US stocks on an **Alpaca paper account** ($100,000 of paper money, real prices). It reads news, SEC filings and regulator releases, asks an LLM to classify each event, sizes positions under a deterministic risk gate, sells every position within three NYSE trading days, learns which sources to trust, emails a daily report, takes rule changes by email, and serves a live read-only dashboard.
+An autonomous, news-driven trading system for US stocks on an **Alpaca paper account** ($100,000 of paper money, real prices). It reads news, SEC filings and regulator releases, asks an LLM (Google Gemini by default; Claude supported) to classify each event, sizes positions under a deterministic risk gate, sells every position within three NYSE trading days, learns which sources to trust, emails a daily report, takes rule changes by email, and serves a live read-only dashboard.
 
 > **Learning exercise. Not investment advice.** Paper trading only; no real money is involved.
 
@@ -12,7 +12,7 @@ An autonomous, news-driven trading system for US stocks on an **Alpaca paper acc
 ```
  Alpaca News ─┐                      ┌───────────── one Render container, persistent disk at /data ─────────────┐
  SEC EDGAR ───┼─► ingest ─► dedupe ─►│ worker (APScheduler, America/New_York + Asia/Kolkata triggers)           │
- Fed / BLS ───┘                      │  classify (Claude, strict JSON) → tradable filter → score → size         │
+ Fed / BLS ───┘                      │  classify (Gemini or Claude, strict JSON) → tradable filter → score → size         │
                                      │  → RISK GATE → limit order (client_order_id) ──────────────► Alpaca PAPER │
                                      │  reconcile · 3-trading-day exit · TP/SL · learning loop · cost ledger     │
  squad_1@ ── IMAP ─► sender check ─► │  rule parser → validator → rules.yaml version → ack (SMTP) ──► squad_1@   │
@@ -96,6 +96,7 @@ Heartbeat 60 s · inbox 2 min · ingest every 2 min 08:00–16:00 ET · decision
 - Long-only: bearish news is logged but never traded.
 - EDGAR's current-filings feed gives the filing summary, not the full document text.
 - SQLite on one disk: one instance only (fine for this pilot).
+- Gemini free tier: low rate limits and Google may use free-tier prompts to improve its products (prompts contain only public news text, never secrets); newest Flash models are often overloaded, hence the fallback chain.
 - Family shares are placeholders (equal 1/14) until Anchorline supplies the table.
 
 ## Repository hygiene
