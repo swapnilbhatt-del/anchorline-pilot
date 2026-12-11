@@ -11,6 +11,7 @@ import logging
 import os
 import re
 import threading
+import time as _time
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Callable, Literal
@@ -96,6 +97,30 @@ holding longer than 3 days), still record it with the closest key name such as "
 "max_position_pct" so the validator can refuse it. If the email is unclear about what to change or to what
 value, set ambiguous=true and write one short clarification_question. requested_effective_time_iso is empty
 unless the email names a specific time (then ISO 8601 with offset). Do not invent changes."""
+
+
+# Models out of quota, shared by every LLM instance in the process: model -> epoch seconds when usable again.
+_EXHAUSTED: dict[str, float] = {}
+_EXH_LOCK = threading.Lock()
+_RETRY_DELAY = re.compile(r"retryDelay'?\"?:\s*'?\"?(\d+)s")
+
+
+def _note_quota(model: str, err: str) -> None:
+    if "RESOURCE_EXHAUSTED" not in err and "429" not in err:
+        return
+    m = _RETRY_DELAY.search(err)
+    if "PerDay" in err:
+        wait = float(m.group(1)) if m else 6 * 3600
+    else:
+        wait = max(60.0, float(m.group(1)) if m else 60.0)
+    with _EXH_LOCK:
+        _EXHAUSTED[model] = _time.time() + wait
+
+
+def available_models(models: list[str]) -> list[str]:
+    now = _time.time()
+    with _EXH_LOCK:
+        return [m for m in models if _EXHAUSTED.get(m, 0) <= now]
 
 
 _RETRYABLE = re.compile(r"\b(429|500|502|503|504|529|404)\b|overloaded|UNAVAILABLE|RESOURCE_EXHAUSTED|NOT_FOUND|timed? ?out",
@@ -239,12 +264,17 @@ class LLM:
         red = redact(prompt)
         errors = []
         resp = None
-        for model in self.models:
+        usable = available_models(self.models) if not self._call else self.models
+        if not usable:
+            return LLMResult(False, None, "quota_exhausted: every model is out of quota until its reset", self.model,
+                             0, 0, 0.0, red, None)
+        for model in usable:
             try:
                 resp = self._client_call(system, prompt, schema, max_tokens, model)
                 break
             except Exception as e:  # network/API errors -> try the next model, else invalid result (never a trade)
                 msg = f"{model}: {type(e).__name__}: {e}"
+                _note_quota(model, str(e))
                 errors.append(msg[:200])
                 if not _RETRYABLE.search(str(e)):
                     break

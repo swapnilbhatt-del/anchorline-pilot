@@ -109,7 +109,14 @@ def main():
     conn = db.connect(out / "replay.db")
     db.migrate(conn)
     registry.seed_sources(conn, ROOT / "config" / "sources.yaml", clock())
-    store = RulesStore(out / "rules.yaml", seed_path=ROOT / "config" / "rules.yaml")
+    # Replay copy of the seed rules, made effective before the replayed day (the real file is untouched).
+    import yaml
+    seed = yaml.safe_load((ROOT / "config" / "rules.yaml").read_text())
+    v1 = seed["versions"][0]
+    v1["effective_at"] = v1["applied_at"] = datetime.combine(day - timedelta(days=7), datetime.min.time(),
+                                                             tzinfo=UTC).isoformat()
+    (out / "seed_rules.yaml").write_text(yaml.safe_dump(seed, sort_keys=False))
+    store = RulesStore(out / "rules.yaml", seed_path=out / "seed_rules.yaml")
     broker = ReplayBroker(real, clock)
     llm = CappedLLM(s.llm_model, cap)
     eng = Engine(conn, broker, store, llm, s, now_fn=clock)

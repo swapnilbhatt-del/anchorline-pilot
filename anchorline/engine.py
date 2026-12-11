@@ -9,6 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import json
 import logging
+import os
 import re
 import uuid
 from dataclasses import asdict
@@ -20,10 +21,10 @@ from anchorline import tradingcal as tc
 from anchorline.config import Settings
 from anchorline.ingest import dedupe, feeds
 from anchorline.learning import trust as T
-from anchorline.llm import CLASSIFY_SYSTEM, LLM, Classification, news_prompt, sanitize_classification
+from anchorline.llm import CLASSIFY_SYSTEM, LLM, Classification, LLMResult, news_prompt, redact, sanitize_classification
 from anchorline.risk import gate as G
 from anchorline.rules.store import RulesStore
-from anchorline.strategy import scoring
+from anchorline.strategy import rules_classifier, scoring
 
 log = logging.getLogger("anchorline.engine")
 UTC = timezone.utc
@@ -31,6 +32,14 @@ UTC = timezone.utc
 MAX_CLASSIFY_PER_CYCLE = 15
 MAX_CLASSIFY_PER_DAY = 400
 LLM_CONCURRENCY = 4
+
+
+def llm_daily_budget(llm) -> int:
+    """Daily LLM classification allowance. Free-tier Gemini allows ~20 calls per model per day."""
+    env = os.environ.get("LLM_DAILY_BUDGET")
+    if env:
+        return int(env)
+    return 45 if getattr(llm, "provider", "") == "gemini" else MAX_CLASSIFY_PER_DAY
 ENTRY_ORDER_TTL = timedelta(minutes=5)
 EXIT_ORDER_TTL = timedelta(minutes=3)
 PENDING_NO_BROKER_TTL = timedelta(minutes=3)
@@ -392,12 +401,17 @@ class Engine:
         cutoff = _iso(now - max_age)
         stale = self.conn.execute("UPDATE news_events SET status='skipped', skip_reason='stale (older than max_event_age)'"
                                   " WHERE status='new' AND first_published_at < ?", (cutoff,)).rowcount
-        used_today = self.conn.execute("SELECT COUNT(*) FROM classifications WHERE ts >= ?",
-                                       (_iso(datetime.combine(self.today_ny(), time(0), tzinfo=tc.NY)),)).fetchone()[0]
-        budget = max(0, min(MAX_CLASSIFY_PER_CYCLE, MAX_CLASSIFY_PER_DAY - used_today))
+        used_today = self.conn.execute("SELECT COUNT(*) FROM classifications WHERE ts >= ? AND model != ?",
+                                       (_iso(datetime.combine(self.today_ny(), time(0), tzinfo=tc.NY)),
+                                        rules_classifier.MODEL_NAME)).fetchone()[0]
+        daily = llm_daily_budget(self.llm)
+        # Spread the daily LLM allowance over the cycles left today (scarce on free tiers).
+        cycles_left = max(1, int((mtc - r["no_entry_minutes_before_close"]) // 10) + 1)
+        per_cycle = -(-max(0, daily - used_today) // cycles_left)
+        budget = max(0, min(MAX_CLASSIFY_PER_CYCLE, per_cycle, daily - used_today))
         events = self.conn.execute("SELECT * FROM news_events WHERE status='new' ORDER BY first_published_at DESC").fetchall()
         muted = {k: v for k, v in (r.get("source_status") or {}).items()}
-        proposals, queue = [], []
+        proposals, pending = [], []
         for ev in events:
             srcs = json.loads(ev["source_ids_json"])
             is_macro = all(s.startswith(MACRO_SOURCES) for s in srcs)
@@ -415,17 +429,29 @@ class Engine:
             if not tradable:
                 self._skip(ev["event_id"], "no US-listed tradable ticker")
                 continue
-            if budget <= 0:
-                out["why_none"].append("LLM classification budget for this cycle/day used up")
-                break
-            budget -= 1
             items = self._items(ev["event_id"])
             prompt = news_prompt({"event_id": ev["event_id"], "symbols": tradable}, items)
-            queue.append((ev, is_macro, tradable, active, items, prompt))
+            rule = rules_classifier.classify(items, tradable, is_macro)
+            pri = 1.0 if is_macro else rules_classifier.priority(items)
+            pending.append((pri, (ev, is_macro, tradable, active, items, prompt), rule))
+        # Strongest catalysts get the scarce LLM calls first (stable sort keeps newest-first within a tier).
+        pending.sort(key=lambda x: x[0], reverse=True)
+        queue = [p[1] for p in pending[:budget]]
+        rules_for = {p[1][0]["event_id"]: p[2] for p in pending}
+        rule_only = [p[1] for p in pending[budget:] if p[2] is not None]
+        if len(pending) > budget:
+            out["why_none"].append(f"LLM budget {budget} this cycle ({daily}/day); {len(rule_only)} event(s) rule-classified,"
+                                   f" {len(pending) - budget - len(rule_only)} left for later cycles")
         # LLM calls run in parallel (slow providers); every DB write below stays on this thread.
         with ThreadPoolExecutor(max_workers=LLM_CONCURRENCY) as pool:
             results = list(pool.map(lambda q: self.llm.run(CLASSIFY_SYSTEM, q[5], Classification), queue))
-        for (ev, is_macro, tradable, active, items, prompt), res in zip(queue, results):
+        work = list(zip(queue, results)) + [(q, None) for q in rule_only]
+        for (ev, is_macro, tradable, active, items, prompt), res in work:
+            rule = rules_for.get(ev["event_id"])
+            if (res is None or (not res.ok and res.error and res.error.startswith(("api_error", "quota_exhausted"))
+                                and rule is not None)) and rule is not None:
+                res = LLMResult(True, rule, None, rules_classifier.MODEL_NAME, 0, 0, 0.0, redact(prompt),
+                                rule.model_dump_json())
             out["classified"] += 1
             self.record_cost("llm", res.cost_usd, f"classify {ev['event_id']} {res.model} in={res.input_tokens} out={res.output_tokens}")
             self.conn.execute("INSERT INTO classifications(event_id, ts, model, prompt_redacted, output_json, valid, error,"

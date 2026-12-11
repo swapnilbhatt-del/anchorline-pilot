@@ -96,7 +96,7 @@ Heartbeat 60 s · inbox 2 min · ingest every 2 min 08:00–16:00 ET · decision
 - Long-only: bearish news is logged but never traded.
 - EDGAR's current-filings feed gives the filing summary, not the full document text.
 - SQLite on one instance, snapshotted to Postgres every minute: a crash can lose up to ~1 minute of local records (Alpaca orders are still reconciled). Free Render instances are slow (0.1 CPU) and may restart at any time.
-- Gemini free tier: low rate limits and Google may use free-tier prompts to improve its products (prompts contain only public news text, never secrets); newest Flash models are often overloaded, hence the fallback chain.
+- Gemini free tier allows ~20 calls per model per day, so a deterministic catalyst classifier (`rules-v1`) ranks stories for the LLM and stands in when quota runs out; rule-only trades are marked as such in their reasons. Free tier: low rate limits and Google may use free-tier prompts to improve its products (prompts contain only public news text, never secrets); newest Flash models are often overloaded, hence the fallback chain.
 - Family shares are placeholders (equal 1/14) until Anchorline supplies the table.
 
 ## Repository hygiene
