@@ -56,7 +56,8 @@ class AlpacaBroker:
         from alpaca.trading.client import TradingClient
 
         self.trading = TradingClient(settings.alpaca_key_id, settings.alpaca_secret, paper=True)
-        resolved = str(getattr(self.trading, "_base_url", PAPER_BASE_URL)).rstrip("/")
+        raw = getattr(self.trading, "_base_url", PAPER_BASE_URL)
+        resolved = str(getattr(raw, "value", raw)).rstrip("/")
         if resolved != PAPER_BASE_URL:
             raise PaperOnlyError(f"TradingClient resolved to {resolved}; refusing to run")
         self.data = StockHistoricalDataClient(settings.alpaca_key_id, settings.alpaca_secret)

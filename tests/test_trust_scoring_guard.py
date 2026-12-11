@@ -121,3 +121,14 @@ def test_migrations_apply_once(tmp_path):
     assert db.migrate(conn) == 0
     tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert {"trades", "sources", "news_events", "gate_decisions", "rules_versions", "cost_ledger"} <= tables
+
+
+def test_alpaca_broker_accepts_real_paper_client(tmp_path):
+    """Regression: alpaca-py stores _base_url as an enum; the guard must still accept paper."""
+    from dataclasses import replace
+
+    from anchorline.broker import AlpacaBroker
+    from tests.fakes import settings
+
+    s = replace(settings(tmp_path), alpaca_key_id="PKTEST", alpaca_secret="secret")
+    AlpacaBroker(s)  # constructs offline; raises PaperOnlyError if the guard misreads the URL
