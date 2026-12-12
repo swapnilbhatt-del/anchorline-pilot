@@ -18,7 +18,7 @@ services:
       - key: RULES_PATH
         value: /data/rules.yaml
       - key: LLM_MODEL
-        value: gemini-3.8-flash,gemini-3.7-flash,gemini-3.5-flash
+        value: gemini-3.8-flash,gemini-3.7-flash,gemini-3.5-flash,gemini-3.5-flash-lite
       - key: REPORT_TO
         value: squad_1@pg27.mesaschool.co
       - key: COMMAND_FROM
@@ -31,6 +31,8 @@ services:
         value: "465"
       - key: HOSTING_USD_PER_DAY
         value: "0"
+      - key: MAIL_TRANSPORT        # free plan blocks SMTP; .github/workflows/mail-relay.yml sends the queue
+        value: outbox
       - key: ALPACA_API_KEY_ID
         sync: false
       - key: ALPACA_API_SECRET_KEY
@@ -40,6 +42,8 @@ services:
           name: anchorline-state
           property: connectionString
       - key: GEMINI_API_KEY
+        sync: false
+      - key: OUTBOX_TOKEN
         sync: false
       - key: SENDER_EMAIL
         sync: false

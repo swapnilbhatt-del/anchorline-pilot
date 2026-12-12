@@ -31,14 +31,18 @@ class EmailHandler:
         self.cost_cb = cost_cb    # callable(usd, detail)
 
     def _record(self, msg: Message, status: str, reason: str, parsed=None, body: str = "") -> None:
+        frm, to, subj = msg.get("From"), msg.get("To"), msg.get("Subject")
+        if status == "ignored":
+            # The sender mailbox also receives personal mail. Keep no sender, subject or body for anything
+            # that is not from the authorised commander: the dashboard and logs are public.
+            frm, to, subj, reason, parsed, body = "(other sender)", None, "(hidden)", "not the authorised sender", None, ""
         self.conn.execute(
             "INSERT OR IGNORE INTO emails(message_id, direction, from_addr, to_addr, subject, received_at, status, reason,"
             " parsed_json, body_excerpt) VALUES (?,?,?,?,?,?,?,?,?,?)",
-            (msg.get("Message-ID") or f"<no-id-{self.now_fn().timestamp()}>", "in", msg.get("From"), msg.get("To"),
-             msg.get("Subject"), self.now_fn().astimezone(UTC).isoformat(), status, reason,
-             json.dumps(parsed) if parsed is not None else None, body[:1000]))
-        log.info(json.dumps({"evt": "email_in", "status": status, "from": msg.get("From"),
-                             "subject": msg.get("Subject"), "reason": reason}))
+            (msg.get("Message-ID") or f"<no-id-{self.now_fn().timestamp()}>", "in", frm, to,
+             subj, self.now_fn().astimezone(UTC).isoformat(), status, reason,
+             json.dumps(parsed) if parsed is not None else None, body[:1000] or None))
+        log.info(json.dumps({"evt": "email_in", "status": status, "from": frm, "subject": subj, "reason": reason}))
 
     def _reply(self, msg: Message, subject_prefix: str, text: str) -> None:
         subj = msg.get("Subject") or "(no subject)"
@@ -46,7 +50,8 @@ class EmailHandler:
         try:
             mid = self.send(self.s.report_to, subject, text + f"\n\n— Anchorline pilot bot. {DISCLAIMER}",
                             in_reply_to=msg.get("Message-ID"))
-            status = "sent"
+            status = "queued" if self.conn.execute("SELECT 1 FROM outbox WHERE message_id=? AND sent_at IS NULL",
+                                                   (mid,)).fetchone() else "sent"
         except Exception as e:
             mid, status = f"<failed-{self.now_fn().timestamp()}>", "failed"
             log.exception("reply failed: %s", e)

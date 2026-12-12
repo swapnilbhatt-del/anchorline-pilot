@@ -56,6 +56,7 @@ def test_engine_falls_back_to_rules_when_llm_quota_exhausted(env, tmp_path):  # 
 def test_engine_keeps_llm_budget_and_rule_classifies_the_rest(env, monkeypatch):  # noqa: F811
     eng, clock, broker, fake, conn = env
     monkeypatch.setenv("LLM_DAILY_BUDGET", "1")
+    monkeypatch.setenv("LLM_BATCH_SIZE", "1")
     add_news(broker, clock, headline="Apple hosts developer event", nid="a")
     add_news(broker, clock, headline="MSFT beats estimates on cloud strength", nid="b", symbols=("MSFT",))
     eng.ingest()

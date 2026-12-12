@@ -4,6 +4,7 @@ from __future__ import annotations
 import email
 import imaplib
 import logging
+import os
 import smtplib
 import ssl
 from email.message import EmailMessage, Message
@@ -12,32 +13,61 @@ from email.utils import make_msgid, formatdate
 log = logging.getLogger("anchorline.mail")
 
 
+def build_message(sender: str, to: str, subject: str, text: str, html: str | None = None,
+                  in_reply_to: str | None = None, message_id: str | None = None) -> EmailMessage:
+    msg = EmailMessage()
+    msg["From"] = sender
+    msg["To"] = to
+    msg["Subject"] = subject
+    msg["Date"] = formatdate(localtime=False)
+    msg["Message-ID"] = message_id or make_msgid(domain=(sender or "anchorline.local").split("@")[-1])
+    if in_reply_to:
+        msg["In-Reply-To"] = in_reply_to
+        msg["References"] = in_reply_to
+    msg.set_content(text)
+    if html:
+        msg.add_alternative(html, subtype="html")
+    return msg
+
+
+def smtp_send(host: str, port: int, user: str, password: str, msg: EmailMessage) -> None:
+    ctx = ssl.create_default_context()
+    with smtplib.SMTP_SSL(host, port, context=ctx, timeout=30) as smtp:
+        smtp.login(user, password)
+        smtp.send_message(msg)
+
+
+def enqueue(conn, msg: EmailMessage, text: str, html: str | None) -> None:
+    """Queue a message for scripts/outbox_relay.py (used where outbound SMTP is blocked, e.g. Render free)."""
+    from datetime import datetime, timezone
+    conn.execute("INSERT OR IGNORE INTO outbox(message_id, created_at, to_addr, subject, text_body, html_body, in_reply_to)"
+                 " VALUES (?,?,?,?,?,?,?)", (msg["Message-ID"], datetime.now(timezone.utc).isoformat(), msg["To"],
+                                             msg["Subject"], text, html, msg["In-Reply-To"]))
+
+
 class MailClient:
-    def __init__(self, settings, kv_get, kv_set):
+    def __init__(self, settings, kv_get, kv_set, outbox_conn=None):
         self.s = settings
         self.kv_get, self.kv_set = kv_get, kv_set
+        self.outbox_conn = outbox_conn
+        self.queue_only = os.environ.get("MAIL_TRANSPORT", "smtp").lower() == "outbox"
 
     # ------------------------------------------------------------------ send
     def send(self, to: str, subject: str, text: str, html: str | None = None,
              in_reply_to: str | None = None) -> str:
-        msg = EmailMessage()
-        msg["From"] = self.s.sender_email
-        msg["To"] = to
-        msg["Subject"] = subject
-        msg["Date"] = formatdate(localtime=False)
-        mid = make_msgid(domain=(self.s.sender_email or "anchorline.local").split("@")[-1])
-        msg["Message-ID"] = mid
-        if in_reply_to:
-            msg["In-Reply-To"] = in_reply_to
-            msg["References"] = in_reply_to
-        msg.set_content(text)
-        if html:
-            msg.add_alternative(html, subtype="html")
-        ctx = ssl.create_default_context()
-        with smtplib.SMTP_SSL(self.s.smtp_host, self.s.smtp_port, context=ctx, timeout=30) as smtp:
-            smtp.login(self.s.sender_email, self.s.sender_app_password)
-            smtp.send_message(msg)
-        log.info('{"evt": "email_sent", "to": "%s", "subject": "%s"}', to, subject.replace('"', "'"))
+        msg = build_message(self.s.sender_email, to, subject, text, html, in_reply_to)
+        mid = msg["Message-ID"]
+        if not (self.queue_only and self.outbox_conn is not None):
+            try:
+                smtp_send(self.s.smtp_host, self.s.smtp_port, self.s.sender_email, self.s.sender_app_password, msg)
+                log.info('{"evt": "email_sent", "subject": "%s"}', subject.replace('"', "'"))
+                return mid
+            except OSError as e:          # network-level failure (port blocked, unreachable) -> queue if we can
+                if self.outbox_conn is None or isinstance(e, smtplib.SMTPAuthenticationError):
+                    raise
+                log.warning("SMTP unavailable (%s); queueing for the relay", type(e).__name__)
+        enqueue(self.outbox_conn, msg, text, html)
+        log.info('{"evt": "email_queued", "subject": "%s"}', subject.replace('"', "'"))
         return mid
 
     # ------------------------------------------------------------------ read

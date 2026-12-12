@@ -67,7 +67,7 @@ def build(settings):
     # Mail runs on its own thread with its own SQLite connection.
     mconn = db.connect(settings.db_path)
     kget, kput = kv_funcs(mconn)
-    mail = MailClient(settings, kget, kput)
+    mail = MailClient(settings, kget, kput, outbox_conn=mconn)
     record_llm = lambda usd, d: mconn.execute(  # noqa: E731
         "INSERT INTO cost_ledger(day, ts, kind, detail, usd) VALUES (?,?,?,?,?)",
         (datetime.now(UTC).astimezone(tc.NY).date().isoformat(), datetime.now(UTC).isoformat(), "llm", d, usd))
@@ -126,11 +126,12 @@ def main() -> None:
         except Exception:
             acct = None
         subject, text, html = report.build(mconn, now, engine.rules_store.current(now), acct, public_url)
-        mail.send(settings.report_to, subject, text, html)
+        mid = mail.send(settings.report_to, subject, text, html)
         put(key, now.isoformat())
+        queued = mconn.execute("SELECT 1 FROM outbox WHERE message_id=? AND sent_at IS NULL", (mid,)).fetchone()
         mconn.execute("INSERT OR IGNORE INTO emails(message_id, direction, from_addr, to_addr, subject, received_at, status, reason)"
-                      " VALUES (?,?,?,?,?,?,?,?)", (f"<report-{ist_day}>", "out", settings.sender_email, settings.report_to,
-                                                    subject, now.isoformat(), "sent", "daily report"))
+                      " VALUES (?,?,?,?,?,?,?,?)", (mid, "out", settings.sender_email, settings.report_to,
+                                                    subject, now.isoformat(), "queued" if queued else "sent", "daily report"))
 
     # Startup: reconcile with Alpaca before anything else (no double trading after a restart).
     try:

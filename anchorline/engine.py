@@ -21,7 +21,7 @@ from anchorline import tradingcal as tc
 from anchorline.config import Settings
 from anchorline.ingest import dedupe, feeds
 from anchorline.learning import trust as T
-from anchorline.llm import CLASSIFY_SYSTEM, LLM, Classification, LLMResult, news_prompt, redact, sanitize_classification
+from anchorline.llm import LLM, Classification, LLMResult, classify_batch, news_prompt, redact, sanitize_classification
 from anchorline.risk import gate as G
 from anchorline.rules.store import RulesStore
 from anchorline.strategy import rules_classifier, scoring
@@ -29,17 +29,28 @@ from anchorline.strategy import rules_classifier, scoring
 log = logging.getLogger("anchorline.engine")
 UTC = timezone.utc
 
-MAX_CLASSIFY_PER_CYCLE = 15
-MAX_CLASSIFY_PER_DAY = 400
+MAX_CALLS_PER_CYCLE = 4          # LLM requests per decision cycle
+MIN_CALLS_PER_CYCLE = 2          # front-load a little: news bunches up around the open
+MAX_CALLS_PER_DAY = 400
 LLM_CONCURRENCY = 4
+GEMINI_CALLS_PER_MODEL_DAY = 18  # free tier allows 20 requests/model/day; keep 2 spare per model
+
+
+def batch_size() -> int:
+    """Events classified per LLM request."""
+    return max(1, int(os.environ.get("LLM_BATCH_SIZE", "8")))
 
 
 def llm_daily_budget(llm) -> int:
-    """Daily LLM classification allowance. Free-tier Gemini allows ~20 calls per model per day."""
+    """Daily LLM request allowance. Free-tier Gemini allows ~20 requests per model per day."""
     env = os.environ.get("LLM_DAILY_BUDGET")
     if env:
         return int(env)
-    return 45 if getattr(llm, "provider", "") == "gemini" else MAX_CLASSIFY_PER_DAY
+    models = getattr(llm, "models", None) or []
+    gemini = [m for m in models if str(m).startswith("gemini")]
+    if getattr(llm, "provider", "") == "gemini":
+        return GEMINI_CALLS_PER_MODEL_DAY * max(1, len(gemini))
+    return MAX_CALLS_PER_DAY
 ENTRY_ORDER_TTL = timedelta(minutes=5)
 EXIT_ORDER_TTL = timedelta(minutes=3)
 PENDING_NO_BROKER_TTL = timedelta(minutes=3)
@@ -401,14 +412,16 @@ class Engine:
         cutoff = _iso(now - max_age)
         stale = self.conn.execute("UPDATE news_events SET status='skipped', skip_reason='stale (older than max_event_age)'"
                                   " WHERE status='new' AND first_published_at < ?", (cutoff,)).rowcount
-        used_today = self.conn.execute("SELECT COUNT(*) FROM classifications WHERE ts >= ? AND model != ?",
-                                       (_iso(datetime.combine(self.today_ny(), time(0), tzinfo=tc.NY)),
-                                        rules_classifier.MODEL_NAME)).fetchone()[0]
+        calls_key = f"llm_calls:{self.today_ny().isoformat()}"
+        row = self.conn.execute("SELECT value FROM kv WHERE key=?", (calls_key,)).fetchone()
+        used_today = int(row[0]) if row else 0
         daily = llm_daily_budget(self.llm)
-        # Spread the daily LLM allowance over the cycles left today (scarce on free tiers).
+        bsize = batch_size()
+        # Spread the daily request allowance over the cycles left today (scarce on free tiers).
         cycles_left = max(1, int((mtc - r["no_entry_minutes_before_close"]) // 10) + 1)
-        per_cycle = -(-max(0, daily - used_today) // cycles_left)
-        budget = max(0, min(MAX_CLASSIFY_PER_CYCLE, per_cycle, daily - used_today))
+        remaining = max(0, daily - used_today)
+        calls = min(remaining, MAX_CALLS_PER_CYCLE, max(MIN_CALLS_PER_CYCLE, -(-remaining // cycles_left)))
+        budget = calls * bsize
         events = self.conn.execute("SELECT * FROM news_events WHERE status='new' ORDER BY first_published_at DESC").fetchall()
         muted = {k: v for k, v in (r.get("source_status") or {}).items()}
         proposals, pending = [], []
@@ -440,11 +453,18 @@ class Engine:
         rules_for = {p[1][0]["event_id"]: p[2] for p in pending}
         rule_only = [p[1] for p in pending[budget:] if p[2] is not None]
         if len(pending) > budget:
-            out["why_none"].append(f"LLM budget {budget} this cycle ({daily}/day); {len(rule_only)} event(s) rule-classified,"
+            out["why_none"].append(f"LLM budget {calls} request(s) x {bsize} events this cycle ({daily} requests/day,"
+                                   f" {used_today} used); {len(rule_only)} event(s) rule-classified,"
                                    f" {len(pending) - budget - len(rule_only)} left for later cycles")
-        # LLM calls run in parallel (slow providers); every DB write below stays on this thread.
+        # Several events per request (free tiers cap requests). Requests run in parallel; DB writes stay here.
+        batches = [queue[i:i + bsize] for i in range(0, len(queue), bsize)]
         with ThreadPoolExecutor(max_workers=LLM_CONCURRENCY) as pool:
-            results = list(pool.map(lambda q: self.llm.run(CLASSIFY_SYSTEM, q[5], Classification), queue))
+            done = list(pool.map(lambda b: classify_batch(self.llm, [(q[0]["event_id"], q[5]) for q in b]), batches))
+        if batches:
+            self.conn.execute("INSERT INTO kv(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                              (calls_key, str(used_today + len(batches))))
+        by_event = {eid: res for d in done for eid, res in d.items()}
+        results = [by_event[q[0]["event_id"]] for q in queue]
         work = list(zip(queue, results)) + [(q, None) for q in rule_only]
         for (ev, is_macro, tradable, active, items, prompt), res in work:
             rule = rules_for.get(ev["event_id"])

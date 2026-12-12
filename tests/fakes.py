@@ -118,7 +118,18 @@ class FakeLLM:
 
     def __call__(self, system, prompt, schema):
         self.calls += 1
-        parsed = self.responder(prompt, schema)
+        from anchorline.llm import BatchClassification, BatchItem, Classification
+        if schema is BatchClassification:   # batched request: answer each event block separately
+            chunks = ["Event id: " + c for c in prompt.split("Event id: ")[1:]]
+            items = []
+            for ch in chunks:
+                c = self.responder(ch, Classification)
+                if c is not None:
+                    items.append(BatchItem(event_id=ch.split(".", 1)[0].removeprefix("Event id: ").strip(),
+                                           classification=c))
+            parsed = BatchClassification(results=items)
+        else:
+            parsed = self.responder(prompt, schema)
         usage = SimpleNamespace(input_tokens=1200, output_tokens=300, cache_read_input_tokens=0,
                                 cache_creation_input_tokens=0)
         return SimpleNamespace(model="claude-opus-5-5", usage=usage, stop_reason="end_turn", parsed_output=parsed,

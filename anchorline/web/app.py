@@ -1,6 +1,7 @@
 """Read-only dashboard + /health + worker watchdog. Reads the same SQLite DB the worker writes."""
 from __future__ import annotations
 
+import hmac
 import json
 import logging
 import os
@@ -156,6 +157,44 @@ def favicon():
     return RedirectResponse("data:,")
 
 
+# --------------------------------------------------------------------- mail outbox (for scripts/outbox_relay.py)
+def _outbox_ok(request: Request) -> bool:
+    tok = os.environ.get("OUTBOX_TOKEN", "")
+    got = request.headers.get("authorization", "")
+    return len(tok) >= 32 and hmac.compare_digest(got.encode(), f"Bearer {tok}".encode())
+
+
+def _outbox_write(sql: str, args: tuple) -> int:
+    c = db.connect(settings.db_path)
+    try:
+        return c.execute(sql, args).rowcount
+    finally:
+        c.close()
+
+
+@app.get("/internal/outbox")
+def outbox_pending(request: Request):
+    if not _outbox_ok(request):
+        return JSONResponse({"detail": "Not Found"}, status_code=404)
+    rows = conn().execute("SELECT id, message_id, to_addr, subject, text_body, html_body, in_reply_to, created_at"
+                          " FROM outbox WHERE sent_at IS NULL AND attempts < 20 ORDER BY id LIMIT 20").fetchall()
+    return {"messages": [dict(r) for r in rows]}
+
+
+@app.post("/internal/outbox/{oid}/{result}")
+def outbox_mark(oid: int, result: str, request: Request):
+    if not _outbox_ok(request) or result not in ("sent", "failed"):
+        return JSONResponse({"detail": "Not Found"}, status_code=404)
+    now = datetime.now(UTC).isoformat()
+    if result == "failed":
+        n = _outbox_write("UPDATE outbox SET attempts = attempts + 1 WHERE id=? AND sent_at IS NULL", (oid,))
+        return {"ok": bool(n)}
+    n = _outbox_write("UPDATE outbox SET sent_at=?, attempts = attempts + 1 WHERE id=? AND sent_at IS NULL", (now, oid))
+    _outbox_write("UPDATE emails SET status='sent' WHERE status='queued' AND message_id ="
+                  " (SELECT message_id FROM outbox WHERE id=?)", (oid,))
+    return {"ok": bool(n)}
+
+
 # --------------------------------------------------------------------- watchdog
 def _send_alert(subject: str, text: str) -> None:
     if not (settings.sender_email and settings.sender_app_password):
@@ -163,7 +202,8 @@ def _send_alert(subject: str, text: str) -> None:
         return
     from anchorline.mail.client import MailClient
     try:
-        MailClient(settings, lambda k: None, lambda k, v: None).send(settings.sender_email, subject, text)
+        MailClient(settings, lambda k: None, lambda k, v: None, outbox_conn=db.connect(settings.db_path)).send(
+            settings.sender_email, subject, text)
     except Exception:
         log.exception("watchdog alert email failed")
 

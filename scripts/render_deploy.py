@@ -4,7 +4,7 @@ Secrets go straight from .env to Render's API; this script never prints them.
 
     python -m scripts.render_deploy            # create/update Postgres + web service, trigger deploy
     python -m scripts.render_deploy --status   # show service + latest deploy status
-    python -m scripts.render_deploy --logs 100 [--grep=text]   # recent service logs (secrets scrubbed)
+    python -m scripts.render_deploy --logs 100 [--grep=text] [--start=ISO] [--end=ISO]   # service logs (secrets scrubbed)
 """
 from __future__ import annotations
 
@@ -20,13 +20,14 @@ REPO = "https://github.com/swapnilbhatt-del/anchorline-pilot"
 SERVICE, DB = "anchorline-pilot", "anchorline-state"
 REGION = "virginia"
 SECRET_KEYS = ["ALPACA_API_KEY_ID", "ALPACA_API_SECRET_KEY", "GEMINI_API_KEY", "SENDER_EMAIL",
-               "SENDER_APP_PASSWORD", "EDGAR_USER_AGENT", "ANTHROPIC_API_KEY"]
+               "SENDER_APP_PASSWORD", "EDGAR_USER_AGENT", "OUTBOX_TOKEN", "ANTHROPIC_API_KEY"]
 PLAIN = {"ALPACA_BASE_URL": "https://paper-api.alpaca.markets", "DATA_DIR": "/data", "RULES_PATH": "/data/rules.yaml",
          "REPORT_TO": "squad_1@pg27.mesaschool.co", "COMMAND_FROM": "squad_1@pg27.mesaschool.co",
-         "IMAP_HOST": "imap.gmail.com", "SMTP_HOST": "smtp.gmail.com", "SMTP_PORT": "465", "HOSTING_USD_PER_DAY": "0"}
+         "IMAP_HOST": "imap.gmail.com", "SMTP_HOST": "smtp.gmail.com", "SMTP_PORT": "465", "HOSTING_USD_PER_DAY": "0",
+         "MAIL_TRANSPORT": "outbox"}   # free Render blocks outbound SMTP; .github/workflows/mail-relay.yml sends
 
 env = {k: v for k, v in dotenv_values(".env").items() if v}
-_secret_vals = [v for k, v in env.items() if len(v) >= 6 and any(t in k for t in ("KEY", "SECRET", "PASSWORD", "EMAIL", "AGENT"))]
+_secret_vals = [v for k, v in env.items() if len(v) >= 6 and any(t in k for t in ("KEY", "SECRET", "PASSWORD", "EMAIL", "AGENT", "TOKEN"))]
 
 
 def scrub(text: str) -> str:
@@ -91,7 +92,7 @@ def env_vars(db_url: str) -> list[dict]:
     if missing:
         sys.exit(f"missing in .env: {missing}")
     out = dict(PLAIN)
-    out["LLM_MODEL"] = env.get("LLM_MODEL", "gemini-3.8-flash,gemini-3.7-flash,gemini-3.5-flash")
+    out["LLM_MODEL"] = env.get("LLM_MODEL", "gemini-3.8-flash,gemini-3.7-flash,gemini-3.5-flash,gemini-3.5-flash-lite")
     out["DATABASE_URL"] = db_url
     for k in SECRET_KEYS:
         if env.get(k) and not env[k].startswith(("your-", "paste-")):
@@ -133,22 +134,37 @@ def status(c):
           f"latest deploy={d.get('id')} status={d.get('status')} commit={(d.get('commit') or {}).get('id', '')[:7]}")
 
 
-def logs(c, n: int = 80, text: str | None = None):
+def logs(c, n: int = 80, text: str | None = None, start: str | None = None, end: str | None = None):
     s = find_service(c)
     params = [("ownerId", owner_id(c)), ("resource", s["id"]), ("limit", str(n)), ("direction", "backward")]
     if text:
         params.append(("text", text))
+    if start:
+        params.append(("startTime", start))
+    if end:
+        params.append(("endTime", end))
     data = call(c, "GET", "/logs", params=params)
     for line in reversed(data.get("logs", [])):
         print(scrub(f"{line.get('timestamp', '')[:19]} {line.get('message', '')}")[:400])
 
 
+def _opt(name: str) -> str | None:
+    return next((a.split("=", 1)[1] for a in sys.argv if a.startswith(f"--{name}=")), None)
+
+
+KNOWN = ("--logs", "--status", "--grep=", "--start=", "--end=")
+
+
 def main():
+    extra = [a for a in sys.argv[1:] if not a.isdigit() and not a.startswith(KNOWN)]
+    if extra:
+        print(__doc__)
+        sys.exit(f"unknown argument(s): {' '.join(extra)} (nothing deployed)")
     with client() as c:
         if "--logs" in sys.argv:
             i = sys.argv.index("--logs")
             logs(c, int(sys.argv[i + 1]) if len(sys.argv) > i + 1 and sys.argv[i + 1].isdigit() else 80,
-                 next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--grep=")), None))
+                 _opt("grep"), _opt("start"), _opt("end"))
             return
         if "--status" in sys.argv:
             status(c)
