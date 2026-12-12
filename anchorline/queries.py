@@ -126,3 +126,27 @@ def top_bottom_sources(conn, n: int = 3) -> tuple[list[dict], list[dict]]:
     tried = [x for x in s if x["trials"] > 0] or s
     tried.sort(key=lambda x: x["trust"], reverse=True)
     return tried[:n], list(reversed(tried[-n:]))
+
+
+TRADE_CSV_COLUMNS = ["trade_id", "phase", "status", "ticker", "qty", "entry_ts", "entry_price", "exit_ts", "exit_price",
+                     "exit_reason", "net_return", "news_event_id", "news_url", "what_happened", "why_it_moves_price",
+                     "confidence", "score", "entry_order", "exit_order"]
+
+
+def trades_csv(conn, header_note: str | None = None) -> str:
+    """Trade log with the written reason and news link for every trade (oldest first)."""
+    import csv
+    import io
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    if header_note:
+        w.writerow([header_note])
+    w.writerow(TRADE_CSV_COLUMNS)
+    for r in conn.execute("SELECT * FROM trades ORDER BY created_at"):
+        rs = json.loads(r["reason_json"] or "{}")
+        news = rs.get("news") or [{}]
+        w.writerow([r["trade_id"], r["phase"], r["status"], r["ticker"], r["filled_qty"], r["entry_ts"], r["entry_price"],
+                    r["exit_ts"], r["exit_price"], r["exit_reason"], r["net_return"], r["news_event_id"],
+                    news[0].get("url"), rs.get("what_happened"), rs.get("why_it_moves_price"), rs.get("confidence"), rs.get("score"),
+                    r["entry_client_order_id"], r["exit_order_id"]])
+    return buf.getvalue()

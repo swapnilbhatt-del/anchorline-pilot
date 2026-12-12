@@ -132,6 +132,25 @@ def anand(request: Request):
                                                               "history": Q.equity_history(c)})
 
 
+@app.get("/report", response_class=HTMLResponse)
+def report_preview(format: str = "html"):
+    """What the 19:30 IST email would contain if it were sent now (read-only; no account call from the web process)."""
+    from anchorline import report
+    from fastapi.responses import PlainTextResponse
+    now = datetime.now(UTC)
+    subject, text, html = report.build(conn(), now, rules_now(), None, os.environ.get("PUBLIC_URL", ""))
+    if format == "text":
+        return PlainTextResponse(f"Subject: {subject}\n\n{text}\n")
+    return HTMLResponse(f"<!-- Subject: {subject} -->\n{html}")
+
+
+@app.get("/trades.csv")
+def trades_csv():
+    from fastapi.responses import Response
+    return Response(Q.trades_csv(conn()), media_type="text/csv",
+                    headers={"Content-Disposition": "attachment; filename=anchorline_trades.csv"})
+
+
 @app.get("/health")
 def health():
     body = {"service": "anchorline-pilot", "paper_only": True, "broker_endpoint": PAPER_BASE_URL,

@@ -63,3 +63,13 @@ def test_views_show_trade_and_no_secrets(tmp_path, monkeypatch):
     for path in ("/", "/karthik", "/family", "/anand", "/health"):
         assert "SUPERSECRETVALUE123" not in c.get(path).text
     assert "F14" in c.get("/family?id=F14").text or "Family 14" in c.get("/family?id=F14").text
+
+
+def test_report_preview_and_trades_csv(tmp_path, monkeypatch):
+    client = make_app(tmp_path, monkeypatch, with_trade=True)
+    r = client.get("/report?format=text")
+    assert r.status_code == 200 and r.text.startswith("Subject: Anchorline pilot")
+    assert client.get("/report").status_code == 200
+    csv_text = client.get("/trades.csv").text
+    header, row = csv_text.splitlines()[:2]
+    assert header.startswith("trade_id,phase,status,ticker") and "AAPL" in row and "https://news.example.com" in row
