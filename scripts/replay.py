@@ -145,7 +145,8 @@ def main():
     events = conn.execute("SELECT COUNT(*) FROM news_events").fetchone()[0]
     cost = conn.execute("SELECT COALESCE(SUM(usd),0) FROM cost_ledger WHERE kind='llm'").fetchone()[0]
     lines = [f"# Replay {day} (simulated fills from IEX minute bars; no orders sent)", "",
-             f"- news events: {events}; LLM classifications: {llm.used} (cap {cap}); LLM cost ${cost:.2f}",
+             f"- news events: {events}; LLM requests: {llm.used} (cap {cap}), events classified by LLM: "
+             f"{conn.execute('SELECT COUNT(*) FROM classifications WHERE model != \'rules-v1\'').fetchone()[0]}; LLM cost ${cost:.2f}",
              f"- trades: {len(trades)}; problems: {len(problems)}", ""]
     for t in trades:
         r = json.loads(t["reason_json"])

@@ -73,3 +73,17 @@ def test_report_preview_and_trades_csv(tmp_path, monkeypatch):
     csv_text = client.get("/trades.csv").text
     header, row = csv_text.splitlines()[:2]
     assert header.startswith("trade_id,phase,status,ticker") and "AAPL" in row and "https://news.example.com" in row
+
+
+def test_no_trade_reasons_group_provider_errors(tmp_path):
+    from anchorline import queries as Q
+    c = db.connect(tmp_path / "q.db")
+    db.migrate(c)
+    for i, why in enumerate(["classification invalid: quota_exhausted: every model is out of quota",
+                             "classification invalid: api_error: gemini-3.5-flash: ClientError: 429 RESOURCE_EXHAUSTED. {'error': x}",
+                             "classification invalid: api_error: gemini-3.7-flash: ServerError: 504 DEADLINE_EXCEEDED. {}"]):
+        c.execute("INSERT INTO news_events(event_id, canonical_headline, first_published_at, symbols_json, source_ids_json,"
+                  " status, skip_reason, created_at) VALUES (?,?,?,?,?,?,?,?)",
+                  (f"e{i}", "h", "2026-12-11T15:00:00Z", "[]", "[]", "skipped", why, "2026-12-11T15:00:00Z"))
+    got = dict(Q.no_trade_reasons(c, "2026-12-11", "2026-12-12"))
+    assert got == {"LLM unavailable: free-tier quota used up": 2, "LLM unavailable: provider overloaded or timed out": 1}

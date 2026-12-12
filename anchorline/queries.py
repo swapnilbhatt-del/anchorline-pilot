@@ -100,6 +100,12 @@ def no_trade_reasons(conn, lo: str, hi: str) -> list[tuple[str, int]]:
         reason = (r[0] or "unspecified").split(" (")[0]
         if reason.startswith("LLM: not actionable"):
             reason = "LLM judged not actionable"
+        elif reason.startswith("classification invalid:"):
+            # Provider errors are long JSON blobs; group them by kind for the report.
+            low = reason.lower()
+            reason = ("LLM unavailable: free-tier quota used up" if ("quota" in low or "429" in low) else
+                      "LLM unavailable: provider overloaded or timed out" if any(x in low for x in ("503", "504", "overload", "deadline")) else
+                      "LLM output invalid")
         c[reason] += 1
     for r in conn.execute("SELECT reject_reason FROM candidates WHERE ts >= ? AND ts < ? AND decision='reject'", (lo, hi)):
         reason = (r[0] or "rejected").split(":")[0]

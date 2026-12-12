@@ -5,7 +5,8 @@ An autonomous, news-driven trading system for US stocks on an **Alpaca paper acc
 > **Learning exercise. Not investment advice.** Paper trading only; no real money is involved.
 
 - Plan: [PLAN.md](PLAN.md) · Design decisions: [DECISIONS.md](DECISIONS.md) · Rules + version history: [config/rules.yaml](config/rules.yaml)
-- Samples: [samples/](samples/) (files marked SYNTHETIC come from the offline demo; replay and dry-run outputs are real)
+- Samples: [samples/](samples/) — real report and trade log from the 11 Dec dry run (`live_*`), real-news replays (`replay_*`); format examples with trades in `samples/synthetic/` (labelled SYNTHETIC)
+- Submission checklist: [SUBMISSION.md](SUBMISSION.md)
 
 ## Architecture
 

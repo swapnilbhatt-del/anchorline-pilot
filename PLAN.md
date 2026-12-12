@@ -2,7 +2,7 @@
 
 > Learning exercise on an Alpaca **paper** account. Nothing here is investment advice.
 
-Status: draft v1, written Wed 9 Dec 2026 (IST). Deadline for submission: Sun 13 Dec 2026 EoD. Test window: Mon 14 – Fri 18 Dec 2026.
+Status: draft v1, written Wed 9 Dec 2026 (IST). Deadline for submission: ~~Sun 13 Dec~~ Wed 16 Dec 2026 EoD (moved on 12 Dec). Test window unchanged: Mon 14 – Fri 18 Dec 2026.
 
 ---
 
@@ -136,7 +136,7 @@ NYSE check: 14–18 Dec 2026 are all full trading days (Christmas observed Fri 2
 | M3 | Scoring, sizing, orders, reconcile/idempotency, exit engine, learning loop | Thu 10 Dec |
 | M4 | Email in/out, rule parser + versioning, PAUSE/RESUME, daily report | Thu 10 Dec |
 | M5 | Dashboard (3 views) + /health + watchdog; Docker; deploy | Thu 10 Dec evening (first dry run) |
-| M6 | Replay test, restart test, Fri 11 dry run, README, samples, secret scan, submission | Fri 11 – Sun 13 Dec |
+| M6 | Replay test, restart test, Fri 11 dry run, README, samples, secret scan, submission | Fri 11 – Wed 16 Dec (deadline moved from Sun 13) |
 
 ## 10. Open questions (decisions I need from you are in section 13 of the brief; these are interpretation calls with my default)
 

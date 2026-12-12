@@ -1,0 +1,1 @@
+trade_id,phase,status,ticker,qty,entry_ts,entry_price,exit_ts,exit_price,exit_reason,net_return,news_event_id,news_url,what_happened,why_it_moves_price,confidence,score,entry_order,exit_order
