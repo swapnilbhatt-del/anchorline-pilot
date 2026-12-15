@@ -1,41 +1,69 @@
 <!doctype html>
 <html lang="en">
 <head>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}Anchorline Pilot{% endblock %}</title>
 <style>
-:root{--bg:#f7f7f5;--card:#fff;--ink:#1b1b1a;--muted:#6b6b66;--line:#e6e5e0;--accent:#1f5f8b;--up:#127a3a;--down:#b3261e;--warn:#fff6dc;--chip:#eef3f7}
-@media (prefers-color-scheme:dark){:root{--bg:#141413;--card:#1e1e1c;--ink:#ecebe6;--muted:#a3a29b;--line:#33322f;--accent:#7cb4dc;--up:#5fcf8a;--down:#f08b84;--warn:#3a3220;--chip:#25303a}}
+:root{--bg:#f3f5fb;--card:#fff;--ink:#0f1a3a;--muted:#6b7390;--line:#eceef5;--accent:#2b5cff;--accent2:#5b3df5;
+  --green:#4cc63a;--red:#f0474d;--yellow:#f5b70f;--sky:#9cc4ff;--up:#17a34a;--down:#e5383f;--warn:#fff6dc;--chip:#eef2ff;
+  --hero:linear-gradient(180deg,#2f6bff 0%,#4f8dff 55%,#bcd5ff 100%);--shadow:0 6px 24px rgba(30,50,120,.07)}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 -apple-system,"Segoe UI",Roboto,Arial,sans-serif}
-header{background:var(--card);border-bottom:1px solid var(--line);padding:12px 16px;display:flex;flex-wrap:wrap;gap:12px;align-items:center}
-header .brand{font-weight:700;letter-spacing:.2px}
-nav a{color:var(--muted);text-decoration:none;margin-right:14px;padding:4px 0}
-nav a.on{color:var(--ink);border-bottom:2px solid var(--accent)}
-.status{margin-left:auto;font-size:12px;color:var(--muted)}
-.pill{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:600;background:var(--chip)}
-.pill.RUNNING{color:var(--up)}.pill.PAUSED{color:#b07800}.pill.STALE{color:var(--down)}
-main{max-width:1180px;margin:0 auto;padding:16px}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:16px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:16px;overflow-x:auto}
-.kpi .v{font-size:24px;font-weight:700;margin-top:2px}.kpi .l{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.4px}
-h2{font-size:15px;margin:0 0 10px}
-table{border-collapse:collapse;width:100%;font-size:13px}
-th{text-align:left;color:var(--muted);font-weight:600;border-bottom:1px solid var(--line);padding:6px;white-space:nowrap}
-td{border-bottom:1px solid var(--line);padding:6px;vertical-align:top}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 Inter,-apple-system,"Segoe UI",Roboto,Arial,sans-serif}
+header{background:var(--hero);padding:18px 24px 64px;display:flex;flex-wrap:wrap;gap:14px;align-items:center;color:#fff}
+header .brand{display:flex;align-items:center;gap:10px;font-weight:600;font-size:17px;letter-spacing:.1px;color:#fff;text-decoration:none}
+header .brand .logo{width:28px;height:28px;border-radius:50%;background:#fff;display:grid;place-items:center}
+header .brand .logo i{width:12px;height:12px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 3px #c9d8ff}
+header .brand small{font-weight:400;opacity:.85;font-size:13px}
+nav{display:flex;gap:4px;background:rgba(255,255,255,.18);padding:4px;border-radius:999px;backdrop-filter:blur(6px)}
+nav a{color:#eaf0ff;text-decoration:none;padding:6px 14px;border-radius:999px;font-size:13px}
+nav a:hover{background:rgba(255,255,255,.15)}
+nav a.on{background:#fff;color:var(--accent);font-weight:600}
+.status{margin-left:auto;font-size:12px;background:#fff;color:var(--muted);padding:6px 12px 6px 6px;border-radius:999px;display:flex;align-items:center;gap:8px}
+.pill{display:inline-block;padding:2px 10px;border-radius:999px;font-size:11.5px;font-weight:600;background:var(--chip);letter-spacing:.2px}
+.pill.RUNNING{color:var(--up);background:#e7f8ec}.pill.PAUSED{color:#b07800;background:#fff4d6}.pill.STALE{color:var(--down);background:#fde8e9}
+main{max-width:1180px;margin:-44px auto 0;padding:0 20px 20px;position:relative}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px;margin-bottom:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px 20px;margin-bottom:16px;overflow-x:auto;box-shadow:var(--shadow)}
+.grid>.card{margin-bottom:0}
+.kpi .l{color:var(--muted);font-size:12.5px;display:flex;align-items:center;gap:6px}
+.kpi .l:before{content:"";width:8px;height:8px;border-radius:50%;background:var(--accent)}
+.grid .kpi:nth-child(5n+2) .l:before{background:var(--green)}.grid .kpi:nth-child(5n+3) .l:before{background:var(--accent2)}
+.grid .kpi:nth-child(5n+4) .l:before{background:var(--yellow)}.grid .kpi:nth-child(5n+5) .l:before{background:var(--red)}
+.kpi .v{font-size:26px;font-weight:600;margin-top:6px;letter-spacing:-.3px}
+h1{font-size:34px;line-height:1.15;margin:0 0 8px;font-weight:600;letter-spacing:-.5px}
+h2{font-size:16px;margin:0 0 12px;font-weight:600}
+table{border-collapse:separate;border-spacing:0;width:100%;font-size:13px}
+th{text-align:left;color:var(--muted);font-weight:500;background:#f6f7fc;padding:8px 10px;white-space:nowrap}
+th:first-child{border-radius:10px 0 0 10px}th:last-child{border-radius:0 10px 10px 0}
+td{border-bottom:1px solid var(--line);padding:9px 10px;vertical-align:top}
+tr:last-child td{border-bottom:0}
 .up{color:var(--up)}.down{color:var(--down)}.muted{color:var(--muted)}
-a{color:var(--accent)}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
 details summary{cursor:pointer;color:var(--accent)}
-.note{background:var(--warn);padding:8px 10px;border-radius:8px;margin-bottom:12px}
-canvas{max-height:260px}
-footer{max-width:1180px;margin:0 auto;padding:16px;color:var(--muted);font-size:12px;border-top:1px solid var(--line)}
-select{font:inherit;padding:4px;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:6px}
+code{background:#f1f3fa;padding:1px 6px;border-radius:6px;font-size:12px}
+.note{background:var(--warn);padding:10px 14px;border-radius:12px;margin-bottom:14px}
+canvas{max-height:280px}
+.btn{display:inline-flex;align-items:center;gap:10px;background:var(--accent);color:#fff;padding:6px 6px 6px 16px;border-radius:999px;font-weight:500}
+.btn:after{content:"→";width:26px;height:26px;border-radius:50%;background:#fff;color:var(--accent);display:grid;place-items:center;font-size:14px}
+.btn:hover{text-decoration:none;filter:brightness(1.05)}
+.alloc{display:flex;gap:6px;margin:12px 0 8px}.alloc span{height:22px;border-radius:6px;min-width:6px}
+.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:12px;color:var(--muted)}.legend i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px}
+.feat{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:14px}
+.feat .card{margin:0}.feat h3{font-size:16px;font-weight:600;margin:12px 0 6px}.feat p{margin:0;color:var(--muted);font-size:13px}
+.ico{width:44px;height:44px;border-radius:50%;background:linear-gradient(180deg,#4f8dff,#2b5cff);display:grid;place-items:center;color:#fff;font-weight:700;box-shadow:0 0 0 5px #e4ecff}
+.ico svg{width:20px;height:20px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+footer{max-width:1180px;margin:8px auto 0;padding:18px 20px;color:var(--muted);font-size:12px}
+select{font:inherit;padding:6px 10px;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:999px}
+.hero{flex-basis:100%;text-align:center;padding:34px 10px 30px}.hero p{max-width:640px;margin:0 auto 20px;opacity:.92;font-size:15px}
+.hero .btn{background:#fff;color:var(--accent)}.hero .btn:after{background:var(--accent);color:#fff}
+@media (max-width:640px){header{padding:14px 14px 56px}.status{margin-left:0}h1{font-size:26px}}
 </style>
 </head>
 <body>
 <header>
-  <span class="brand">Anchorline Capital · News-Driven Pilot</span>
+  <a class="brand" href="/"><span class="logo"><i></i></span>Anchorline <small>Capital · News-Driven Pilot</small></a>
   <nav>
     <a href="/karthik" class="{{ 'on' if view=='karthik' }}">Karthik</a>
     <a href="/family" class="{{ 'on' if view=='family' }}">Family</a>
@@ -44,6 +72,7 @@ select{font:inherit;padding:4px;background:var(--card);color:var(--ink);border:1
   </nav>
   <span class="status"><span class="pill {{ status.state }}">{{ status.state }}</span>
     last cycle {{ status.last_cycle.finished_at|dt if status.last_cycle else '—' }}</span>
+  {% block hero %}{% endblock %}
 </header>
 <main>{% block body %}{% endblock %}</main>
 <footer>
@@ -52,6 +81,7 @@ select{font:inherit;padding:4px;background:var(--card);color:var(--ink);border:1
   Page rendered {{ now|dt }}.
 </footer>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script>if(window.Chart){Chart.defaults.font.family="Inter,-apple-system,Segoe UI,Roboto,Arial,sans-serif";Chart.defaults.color="#6b7390";Chart.defaults.borderColor="#eef0f6";}</script>
 {% block scripts %}{% endblock %}
 </body>
 </html>

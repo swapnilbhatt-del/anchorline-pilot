@@ -24,7 +24,7 @@ const S = {{ series|tojson }};
 if (S.length && window.Chart) {
   const css = getComputedStyle(document.documentElement);
   new Chart(document.getElementById('fam'), {type:'line', data:{labels:S.map(p=>new Date(p.ts).toLocaleString([], {month:'short', day:'numeric', hour:'2-digit', minute:'2-digit'})),
-    datasets:[{label:'Value ($)', data:S.map(p=>p.value), borderColor:css.getPropertyValue('--accent').trim(), pointRadius:0, tension:.2}]},
+    datasets:[{label:'Value ($)', data:S.map(p=>p.value), borderColor:css.getPropertyValue('--accent').trim(), pointRadius:0, tension:.3, borderWidth:2.5, fill:true, backgroundColor:'rgba(43,92,255,.08)'}]},
     options:{plugins:{legend:{display:false}}, scales:{x:{ticks:{maxTicksLimit:8}}}}});
 }
 </script>

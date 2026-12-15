@@ -1,15 +1,44 @@
 {% extends "base.html" %}
+{% block hero %}
+<div class="hero">
+  <h1>News in, reasons out:<br>a paper-trading pilot you can audit</h1>
+  <p>Anchorline reads market news and SEC filings, trades only when the story is strong enough, explains every trade in writing and exits within three trading days. Paper money only.</p>
+  <a class="btn" href="/karthik">See every trade</a>
+</div>
+{% endblock %}
 {% block body %}
+{% set invested = equity - cash %}
+<div class="card">
+  <div class="muted">Total portfolio</div>
+  <div style="font-size:30px;font-weight:600;letter-spacing:-.4px">{{ equity|usd }}</div>
+  <div class="{{ 'up' if ret>=0 else 'down' }}" style="font-size:12.5px">{{ '↗' if ret>=0 else '↘' }} {{ ret|pct }} since the start</div>
+  <div class="alloc">
+    <span style="flex:{{ [cash, 1]|max }};background:var(--accent)"></span>
+    <span style="flex:{{ [invested, 1]|max }};background:var(--green)"></span>
+  </div>
+  <div class="legend"><span><i style="background:var(--accent)"></i>Cash {{ cash|usd }}</span><span><i style="background:var(--green)"></i>In open trades {{ invested|usd }}</span></div>
+</div>
 <div class="grid">
   <div class="card kpi"><div class="l">Portfolio value</div><div class="v">{{ equity|usd }}</div></div>
   <div class="card kpi"><div class="l">Return since start</div><div class="v {{ 'up' if ret>=0 else 'down' }}">{{ ret|pct }}</div></div>
   <div class="card kpi"><div class="l">Closed trades (pilot)</div><div class="v">{{ counts.pilot.n }} / {{ counts.target }}</div></div>
 </div>
-<div class="card">
-  <h2>Views</h2>
-  <p><a href="/karthik">Karthik — full picture</a>: every trade with its reason and news links, portfolio history, daily system cost, rule-change log, source trust.</p>
-  <p><a href="/family">Family view</a>: one family's share of the portfolio over time (family selector).</p>
-  <p><a href="/anand">Mr Anand — summary</a>: value, return, trade count, win rate, best and worst sources, system status.</p>
-  <p><a href="/health">/health</a>: machine-readable status of the web app, database and trading worker.</p>
+<div class="feat">
+  <a class="card" href="/karthik" style="color:inherit;text-decoration:none">
+    <div class="ico"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></div>
+    <h3>Karthik — full picture</h3>
+    <p>Every trade with its reason and news link, portfolio history, daily system cost, rule-change log and source trust.</p></a>
+  <a class="card" href="/family" style="color:inherit;text-decoration:none">
+    <div class="ico"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><circle cx="17" cy="9" r="2.5"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M15 20c0-2.5 1.2-4.5 4-4.5"/></svg></div>
+    <h3>Family view</h3>
+    <p>One family's share of the portfolio over time, with a family selector.</p></a>
+  <a class="card" href="/anand" style="color:inherit;text-decoration:none">
+    <div class="ico"><svg viewBox="0 0 24 24"><path d="M4 4h16v16H4zM8 15l3-3 2 2 4-5"/></svg></div>
+    <h3>Mr Anand — summary</h3>
+    <p>Value, return, trade count, win rate, best and worst news sources, and system status.</p></a>
+  <a class="card" href="/health" style="color:inherit;text-decoration:none">
+    <div class="ico"><svg viewBox="0 0 24 24"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg></div>
+    <h3>Health</h3>
+    <p>Web app, database, trading worker, pause state, paper broker and outgoing email at a glance.</p></a>
 </div>
 {% endblock %}
