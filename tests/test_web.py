@@ -87,3 +87,12 @@ def test_no_trade_reasons_group_provider_errors(tmp_path):
                   (f"e{i}", "h", "2026-12-11T15:00:00Z", "[]", "[]", "skipped", why, "2026-12-11T15:00:00Z"))
     got = dict(Q.no_trade_reasons(c, "2026-12-11", "2026-12-12"))
     assert got == {"LLM unavailable: free-tier quota used up": 2, "LLM unavailable: provider overloaded or timed out": 1}
+
+
+def test_health_is_a_page_for_browsers_and_json_for_machines(tmp_path, monkeypatch):
+    c = make_app(tmp_path, monkeypatch)
+    page = c.get("/health", headers={"Accept": "text/html,application/xhtml+xml"})
+    assert page.status_code == 200 and "text/html" in page.headers["content-type"]
+    assert "System health" in page.text and "Trading worker" in page.text and 'href="/karthik"' in page.text
+    assert c.get("/health", headers={"Accept": "text/html"}, params={"format": "json"}).json()["db"] == "ok"
+    assert c.get("/health", headers={"Accept": "*/*"}).json()["paper_only"] is True

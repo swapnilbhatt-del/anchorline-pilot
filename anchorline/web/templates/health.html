@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Health · Anchorline Pilot{% endblock %}
+{% block body %}
+<div class="card"><h2>System health</h2>
+  <p><span class="pill {{ 'RUNNING' if h.status == 'ok' else 'STALE' }}">{{ 'HEALTHY' if h.status == 'ok' else h.status|upper }}</span>
+  Checked {{ h.time_utc|dt }}.</p>
+  <table>
+    <tr><td>Web app</td><td><b>ok</b></td><td class="muted">this page loaded</td></tr>
+    <tr><td>Database</td><td><b>{{ h.db }}</b></td><td class="muted">trades, news, rules and logs</td></tr>
+    <tr><td>Trading worker</td><td><b>{{ h.worker_state or '—' }}</b></td>
+      <td class="muted">last heartbeat {{ '%.0f'|format(h.worker_heartbeat_age_s) if h.worker_heartbeat_age_s is not none else '—' }} s ago (checks in every minute)</td></tr>
+    <tr><td>Last decision cycle</td><td><b>{{ h.last_cycle.finished_at|dt if h.last_cycle else '—' }}</b></td>
+      <td class="muted">cycles run every 10 min while the US market is open (20:00–02:30 IST)</td></tr>
+    <tr><td>New entries</td><td><b>{{ 'paused by email' if h.paused else 'allowed' }}</b></td><td class="muted">exits and reports continue when paused</td></tr>
+    <tr><td>Broker</td><td><b>paper only</b></td><td class="muted">{{ h.broker_endpoint }}</td></tr>
+    <tr><td>Outgoing email</td><td><b>{{ mail.waiting if mail.waiting is not none else '—' }} waiting</b></td>
+      <td class="muted">last sent {{ mail.last_sent|dt if mail.last_sent else '—' }}</td></tr>
+  </table>
+  <p class="muted">Machine-readable version for uptime checks: <a href="/health?format=json">/health?format=json</a></p>
+</div>
+{% endblock %}

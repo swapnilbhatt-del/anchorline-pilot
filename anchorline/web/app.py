@@ -151,8 +151,7 @@ def trades_csv():
                     headers={"Content-Disposition": "attachment; filename=anchorline_trades.csv"})
 
 
-@app.get("/health")
-def health():
+def _health_body() -> tuple[dict, int]:
     body = {"service": "anchorline-pilot", "paper_only": True, "broker_endpoint": PAPER_BASE_URL,
             "time_utc": datetime.now(UTC).isoformat()}
     try:
@@ -163,12 +162,35 @@ def health():
                     last_cycle=st["last_cycle"], paused=st["paused"])
     except Exception as e:
         body.update(status="error", db=f"error: {type(e).__name__}")
-        return JSONResponse(body, status_code=503)
+        return body, 503
     age = body["worker_heartbeat_age_s"]
     in_grace = (datetime.now(UTC) - STARTED).total_seconds() < STALE_RESTART_S
     healthy = (age is not None and age < STALE_RESTART_S) or in_grace
     body["status"] = "ok" if healthy else "worker_stale"
-    return JSONResponse(body, status_code=200 if healthy else 503)
+    return body, 200 if healthy else 503
+
+
+@app.get("/health")
+def health(request: Request, format: str | None = None):
+    """JSON for machines (keepalive, uptime checks, `?format=json`); a readable page when a browser asks for HTML."""
+    body, code = _health_body()
+    wants_html = format != "json" and "text/html" in request.headers.get("accept", "")
+    if not wants_html:
+        return JSONResponse(body, status_code=code)
+    mail = {"waiting": None, "last_sent": None}
+    try:
+        c = conn()
+        mail["waiting"] = c.execute("SELECT COUNT(*) FROM outbox WHERE sent_at IS NULL").fetchone()[0]
+        row = c.execute("SELECT MAX(sent_at) FROM outbox").fetchone()
+        mail["last_sent"] = row[0] if row else None
+    except Exception:
+        pass
+    try:
+        ctx = common()
+    except Exception:
+        ctx = {"status": {"state": "STALE", "last_cycle": None}, "rules": {}}
+    return TEMPLATES.TemplateResponse(request, "health.html", {**ctx, "view": "health", "h": body, "mail": mail},
+                                      status_code=code)
 
 
 @app.get("/favicon.ico")

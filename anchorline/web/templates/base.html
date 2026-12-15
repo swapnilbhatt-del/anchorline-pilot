@@ -40,7 +40,7 @@ select{font:inherit;padding:4px;background:var(--card);color:var(--ink);border:1
     <a href="/karthik" class="{{ 'on' if view=='karthik' }}">Karthik</a>
     <a href="/family" class="{{ 'on' if view=='family' }}">Family</a>
     <a href="/anand" class="{{ 'on' if view=='anand' }}">Mr Anand</a>
-    <a href="/health">Health</a>
+    <a href="/health" class="{{ 'on' if view=='health' }}">Health</a>
   </nav>
   <span class="status"><span class="pill {{ status.state }}">{{ status.state }}</span>
     last cycle {{ status.last_cycle.finished_at|dt if status.last_cycle else '—' }}</span>
