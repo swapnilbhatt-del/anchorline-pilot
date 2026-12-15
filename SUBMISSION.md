@@ -1,8 +1,8 @@
 # Submission checklist — Anchorline News-Driven Pilot
 
-Submission deadline: Wed 16 Dec 2026 EoD (moved from Sun 13 Dec; test window unchanged, Mon 14 – Fri 18 Dec). Status as of Sat 12 Dec 2026 (IST). Live: https://anchorline-pilot.onrender.com · Repo: https://github.com/swapnilbhatt-del/anchorline-pilot
+Submission deadline: Wed 16 Dec 2026 EoD (moved from Sun 13 Dec; test window unchanged, Mon 14 – Fri 18 Dec). Status as of Tue 15 Dec 2026, 17:45 IST. Live: https://anchorline-pilot.onrender.com · Repo: https://github.com/swapnilbhatt-del/anchorline-pilot
 
-Legend: **Live** = observed on the deployed system · **Tested** = automated test in `tests/` (127 passing, CI on every push) · **Open** = not yet demonstrated.
+Legend: **Live** = observed on the deployed system · **Tested** = automated test in `tests/` (134 passing, CI on every push) · **Open** = not yet demonstrated.
 
 ## Repository deliverables
 
@@ -10,10 +10,10 @@ Legend: **Live** = observed on the deployed system · **Tested** = automated tes
 |---|---|---|
 | README (architecture, run, rules→code, verify each claim, limitations) | Done | [README.md](README.md) |
 | PLAN.md | Done | [PLAN.md](PLAN.md) |
-| DECISIONS.md (33 dated decisions, incl. revisions after the dry run) | Done | [DECISIONS.md](DECISIONS.md) |
-| `config/rules.yaml` (versioned rules; changes carry timestamp, author, original text, diff) | Done | [config/rules.yaml](config/rules.yaml) |
+| DECISIONS.md (36 dated decisions, incl. revisions after the dry run and the first live session) | Done | [DECISIONS.md](DECISIONS.md) |
+| `config/rules.yaml` (versioned rules; changes carry timestamp, author, original text, diff) | Done + Live | [config/rules.yaml](config/rules.yaml) is the v1 seed; live versions are on the server (v2 below). Owner changes: [config/owner_changes.yaml](config/owner_changes.yaml) |
 | `.env.example` (placeholder names only) | Done | [.env.example](.env.example) |
-| Tests | Tested | `pytest` — 127 tests |
+| Tests | Tested | `pytest` — 134 tests |
 | Sample daily report (real, from the 11 Dec dry run) | Done | [samples/live_report_2026-12-12.txt](samples/live_report_2026-12-12.txt), [.html](samples/live_report_2026-12-12.html) |
 | Sample trades log | Done | Real export: [samples/live_trades_log.csv](samples/live_trades_log.csv) (empty: the dry run placed no trades). Format example with trades: [samples/synthetic/](samples/synthetic/) (labelled SYNTHETIC) |
 | Replay of a real news day | Done | [samples/replay_2026-12-11.md](samples/replay_2026-12-11.md), [samples/replay_2026-12-07.md](samples/replay_2026-12-07.md) |
@@ -24,12 +24,13 @@ Legend: **Live** = observed on the deployed system · **Tested** = automated tes
 
 | Requirement | Status | Evidence |
 |---|---|---|
-| Runs unattended 24/7 in the cloud | Live | Render free web service; self-ping keeps it awake; state snapshotted to Postgres every minute and restored on every restart (seen in logs 11 and 12 Dec). `/health` |
+| Runs unattended 24/7 in the cloud | Live | Render free web service; self-ping keeps it awake; state snapshotted to Postgres every minute and restored on every restart (seen in logs 11 and 12 Dec; 4 deploys on 15 Dec each came back with trades and rules intact). No crashes or restarts during the 14 Dec live session. `/health` |
 | Paper trading only | Live + Tested | `/health` → `paper_only: true`, `broker_endpoint: https://paper-api.alpaca.markets`; checked at config load, broker construction and per order (gate G1) |
-| Daily HTML + text report ~19:30 IST to squad_1 | Live | Report generated at 19:30 IST; preview any time at `/report` and `/report?format=text`. Render free blocks SMTP, so mail goes through the GitHub Actions relay (DECISIONS #32). Delivered: 12 Dec (sent by hand after the cron missed), 14 Dec (cron, ~12½ h late). Since 15 Dec the worker starts the relay itself the moment mail is queued (DECISIONS #35) |
-| Rule-change emails only from squad_1, versioned, acknowledged, never retroactive | Tested · **Open (live round trip)** | `tests/test_email_and_report.py`, `tests/test_sender_check.py`, `tests/test_rules.py`. Live check needs squad_1 to email the sender address (e.g. `PAUSE`, then `RESUME`) |
+| Daily HTML + text report ~19:30 IST to squad_1 | Live | Report generated at 19:30 IST; preview any time at `/report` and `/report?format=text`. Render free blocks SMTP, so mail goes through the GitHub Actions relay (DECISIONS #32). Delivered: 12 Dec (sent by hand after the cron missed), 14 Dec (cron, ~12½ h late). Since 15 Dec the worker starts the relay itself the moment mail is queued (DECISIONS #35), with a 10-minute retry and the cron as backups. First live use 15 Dec 17:29 IST: the v2 acknowledgement was queued, the relay was started (HTTP 204) and the mail sent within seconds |
+| Rule-change emails only from squad_1, versioned, acknowledged, never retroactive | Tested · **Open (live email round trip)** | `tests/test_email_and_report.py`, `tests/test_sender_check.py`, `tests/test_rules.py`. Live check needs squad_1 to email the sender address (e.g. `PAUSE`, then `RESUME`) |
+| Rule versioning live: min score 0.30 → 0.25 | Live + Tested | **Rules v2**, author owner, effective 15 Dec 17:29 IST (before that evening's open), not retroactive; squad_1 got an `[Applied v2]` email; shown in Karthik → Rule-change log with the reason. Applied once from git (`config/owner_changes.yaml`), same validation as email changes, hard rules refused (DECISIONS #36; `tests/test_owner_changes.py`) |
 | PAUSE / RESUME (exits and reports continue while paused) | Tested · Open (live) | Keyword-matched, no LLM needed; `tests/test_email_and_report.py::test_pause_resume_roundtrip`, engine tests |
-| Dashboard: Karthik, Family, Mr Anand, `/health` | Live | `/karthik`, `/family?id=F01`, `/anand`, `/health`, plus `/report` and `/trades.csv` |
+| Dashboard: Karthik, Family, Mr Anand, `/health` | Live | `/karthik`, `/family?id=F01`, `/anand`, `/health`, plus `/report` and `/trades.csv`. Restyled 15 Dec (blue header, pill tabs, card layout; home page with portfolio and cash vs open-trades bar). `/health` is a readable page in a browser and JSON for machines (`/health?format=json`) |
 | Cost tracking | Live | Karthik → Daily system cost (LLM per call, hosting $0 on free plan, data $0) |
 | Source registry with Bayesian trust (decay, clamp) | Live + Tested | Karthik → Source registry; `tests/test_trust_scoring_guard.py` |
 | Learning loop and lessons log | Tested | Lessons written when trades close; `tests/test_engine.py` |
@@ -54,11 +55,12 @@ Legend: **Live** = observed on the deployed system · **Tested** = automated tes
 
 - No keys in git; `.env` is git-ignored; CI runs gitleaks; changed files were also checked against every `.env` value before each push.
 - Secrets live in Render environment variables and encrypted GitHub Actions secrets (relay only). Scripts never print them.
+- The relay trigger uses a fine-grained GitHub token limited to this repository with Actions read and write only (no code access), created by the owner; it is stored in the git-ignored `.env` and Render, and only the HTTP status is logged (DECISIONS #35).
 - Mail from anyone other than squad_1 is stored as "(other sender) / (hidden)" (DECISIONS #31).
 
 ## Still open (to close before the Wed 16 Dec deadline unless marked)
 
-1. **Confirm on-time report delivery** — the 15 Dec 19:30 IST report is the first sent through the worker-started relay (DECISIONS #35); expect it within ~2 minutes.
+1. **Confirm on-time report delivery** — the relay trigger already sent the v2 acknowledgement within seconds (15 Dec 17:29 IST); the 15 Dec 19:30 IST report is the first daily report through it. Record when it arrived.
 2. **Live rule-change round trip** — squad_1 emails `PAUSE`, then `RESUME`; expect two acknowledgements within ~2–4 min and two new versions in Karthik → Rule-change log.
-3. **Batched classification on a live session** — replay of the real 11 Dec news with the new classifier: 171 events classified in 26 requests (live that night: ~45), stale skips 538 → 47, 2 trades (both time exits, −1.4% and −2.5% net). At ~2 trades/day the pilot would close ~10, not 20; 12 more candidates scored 0.21–0.28 against the 0.30 threshold. **Mon 14 Dec live:** 39 cycles, 0 crashes or restarts; 294 events classified (16–32 per cycle in the first hour, when news is densest), 36 candidates, 1 trade: BUY 86 KTOS @ $33.10 on a ~$200M hypersonics funding announcement (score 0.305; exit due by Wed 16 Dec 15:45 ET). Gemini returned 503/504 (overloaded) through much of the first hour and two models hit their free daily quota by 15:25 UTC; the rules-v1 classifier covered failed calls. Add the Tue 15 session before submitting.
-4. **20 closed trades** (outcome due Fri 18 Dec, after submission) — depends on the week's news; the report states progress daily. Record the count as of Tue 15 Dec at submission.
+3. **Batched classification on a live session** — replay of the real 11 Dec news with the new classifier: 171 events classified in 26 requests (live that night: ~45), stale skips 538 → 47, 2 trades (both time exits, −1.4% and −2.5% net). At ~2 trades/day the pilot would close ~10, not 20; 12 more candidates scored 0.21–0.28 against the 0.30 threshold. **Mon 14 Dec live:** 39 cycles, 0 crashes or restarts; 294 events classified (16–32 per cycle in the first hour, when news is densest), 36 candidates, 1 trade: BUY 86 KTOS @ $33.10 on a ~$200M hypersonics funding announcement (score 0.305; exit due by Wed 16 Dec 15:45 ET). Gemini returned 503/504 (overloaded) through much of the first hour and two models hit their free daily quota by 15:25 UTC; the rules-v1 classifier covered failed calls. **Tue 15 Dec:** first session with min score 0.25 (rules v2). Add its cycles, trades and the KTOS exit (due Wed 16 Dec 15:45 ET at the latest) before submitting.
+4. **20 closed trades** (outcome due Fri 18 Dec, after submission) — depends on the week's news; the report states progress daily. 0/20 closed as of 15 Dec 17:45 IST (1 open: KTOS). Min score 0.25 admits part of the near misses seen in the 11 Dec replay (12 bullish candidates at 0.21–0.28; not re-run at 0.25, to save tonight's free LLM quota); 20 is still unlikely. Record the count at submission.
