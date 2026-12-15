@@ -1,0 +1,13 @@
+# Owner rule changes, committed to git and applied once each when the worker starts.
+# Each becomes a new version in the live rules file ($RULES_PATH), effective from the moment it is applied
+# (never earlier), with the same validation as email changes: hard rules cannot be changed here either.
+# squad_1 receives an "[Applied vN]" acknowledgement, and the change shows in Karthik -> Rule-change log.
+changes:
+  - id: owner-2026-12-15-min-score-0.25
+    change:
+      min_score: 0.25
+    reason: >-
+      Owner change, Tue 15 Dec 2026 before the 20:00 IST open. Monday's live session placed 1 trade from
+      36 candidates; the 11 Dec replay showed 12 bullish candidates scoring 0.21-0.28 against the 0.30
+      threshold. Lowering the minimum score to 0.25 admits the strongest of those near misses while the
+      10% position cap, cash buffer, 3-trading-day exit and risk gate stay unchanged.

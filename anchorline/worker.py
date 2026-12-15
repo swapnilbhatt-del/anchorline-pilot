@@ -26,7 +26,7 @@ from anchorline.ingest.feeds import MACRO_ETFS, EdgarClient, rss_items
 from anchorline.llm import LLM
 from anchorline.mail.client import MailClient, nudge_if_stuck
 from anchorline.rules.email_handler import EmailHandler
-from anchorline.rules.store import RulesStore
+from anchorline.rules.store import RulesStore, apply_owner_changes
 
 ROOT = Path(__file__).resolve().parents[1]
 UTC = timezone.utc
@@ -57,6 +57,7 @@ def build(settings):
     registry.seed_sources(conn, ROOT / "config" / "sources.yaml", now)
     registry.seed_families(conn, ROOT / "config" / "families.yaml", now)
     store = RulesStore(settings.rules_path, seed_path=ROOT / "config" / "rules.yaml")
+    owner_changes = apply_owner_changes(store, ROOT / "config" / "owner_changes.yaml", now)
     registry.sync_rules_versions(conn, store.versions())
     from anchorline.broker import AlpacaBroker
     broker = AlpacaBroker(settings)
@@ -71,6 +72,19 @@ def build(settings):
     record_llm = lambda usd, d: mconn.execute(  # noqa: E731
         "INSERT INTO cost_ledger(day, ts, kind, detail, usd) VALUES (?,?,?,?,?)",
         (datetime.now(UTC).astimezone(tc.NY).date().isoformat(), datetime.now(UTC).isoformat(), "llm", d, usd))
+    for oc in owner_changes:
+        log.info(json.dumps({"evt": "owner_rule_change", **{k: (str(v) if k == "effective_at" else v)
+                                                                for k, v in oc.items()}}))
+        if oc["ok"] and settings.report_to:
+            lines = "\n".join(f"  - {k}: {a!r} -> {b!r}" for k, (a, b) in oc["diff"].items())
+            try:
+                mail.send(settings.report_to, f"[Applied v{oc['version']}] Owner rule change",
+                          f"The pilot owner changed a rule; it is versioned as v{oc['version']}.\n\nChanged:\n{lines}\n\n"
+                          f"Effective from: {oc['effective_at'].astimezone(tc.IST).strftime('%a %d %b %H:%M IST')}\n"
+                          "Applied to decisions from then on; not retroactive. Hard rules are unchanged.\n"
+                          "Full history: Karthik view -> Rule-change log.")
+            except Exception as e:      # the change stands even if the note cannot be sent
+                log.warning("owner change acknowledgement not sent: %s", type(e).__name__)
     handler = EmailHandler(mconn, store, LLM(settings.llm_model), settings, send=mail.send,
                            now_fn=lambda: datetime.now(UTC), cost_cb=record_llm)
     return engine, handler, mail, mconn

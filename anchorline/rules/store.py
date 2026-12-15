@@ -159,7 +159,8 @@ class RulesStore:
         return copy.deepcopy(max(live, key=lambda v: (_dt(v["effective_at"]), v["version"]))["rules"])
 
     def apply(self, new_rules: dict, *, effective_at: datetime, applied_at: datetime,
-              author: str, original_text: str, diff: dict, email_id: str | None = None) -> int:
+              author: str, original_text: str, diff: dict, email_id: str | None = None,
+              extra: dict | None = None) -> int:
         doc = self.load()
         version = max(v["version"] for v in doc["versions"]) + 1
         doc["versions"].append({
@@ -171,11 +172,40 @@ class RulesStore:
             "original_text": original_text,
             "diff": diff,
             "rules": new_rules,
+            **(extra or {}),
         })
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(yaml.safe_dump(doc, sort_keys=False, allow_unicode=True))
         tmp.replace(self.path)
         return version
+
+
+def apply_owner_changes(store: RulesStore, path: Path, now: datetime) -> list[dict]:
+    """Apply owner rule changes committed in config/owner_changes.yaml, once each.
+
+    Each entry is applied as a new version effective from `now` (or its own later effective_at), never earlier,
+    with the same validation as email changes, so hard rules stay out of reach. Applied ids are recorded on the
+    version (`owner_change_id`) and skipped on later starts."""
+    path = Path(path)
+    if not path.exists():
+        return []
+    entries = (yaml.safe_load(path.read_text()) or {}).get("changes") or []
+    done = {v.get("owner_change_id") for v in store.versions()}
+    out = []
+    for e in entries:
+        cid = str(e.get("id") or "").strip()
+        if not cid or cid in done:
+            continue
+        eff = max(now, _dt(e["effective_at"])) if e.get("effective_at") else now
+        v = validate_change(e.get("change") or {}, store.current(now))
+        if not v.ok:
+            out.append({"id": cid, "ok": False, "errors": v.errors})
+            continue
+        version = store.apply(v.new_rules, effective_at=eff, applied_at=now, author="owner",
+                              original_text=str(e.get("reason") or "")[:4000], diff=v.diff,
+                              extra={"owner_change_id": cid})
+        out.append({"id": cid, "ok": True, "version": version, "diff": v.diff, "effective_at": eff})
+    return out
 
 
 def _dt(v) -> datetime:
