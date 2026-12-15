@@ -133,3 +133,55 @@ def test_engine_classifies_many_events_per_request(env, monkeypatch):  # noqa: F
     assert classified == 10 and fake.calls == 2            # 10 events -> 2 requests of up to 8
     day_key = f"llm_calls:{eng.today_ny().isoformat()}"
     assert conn.execute("SELECT value FROM kv WHERE key=?", (day_key,)).fetchone()[0] == "2"
+
+
+class _Resp:
+    status = 204
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+def test_queueing_mail_starts_the_relay_workflow(tmp_path, monkeypatch):
+    from anchorline.mail import client
+    monkeypatch.setenv("MAIL_TRANSPORT", "outbox")
+    conn = db.connect(tmp_path / "o.db")
+    db.migrate(conn)
+    calls = []
+    monkeypatch.setattr(client, "dispatch_relay", lambda wait=False: calls.append(1) or 0)
+    MailClient(settings(tmp_path), None, None, outbox_conn=conn).send("squad_1@pg27.mesaschool.co", "Report", "t")
+    assert calls == [1]
+
+
+def test_dispatch_relay_posts_to_github_without_leaking_token(monkeypatch, caplog):
+    from anchorline.mail import client
+    assert client.dispatch_relay(wait=True) is None            # no token -> do nothing
+    seen = {}
+
+    def fake_urlopen(req, timeout):
+        seen.update(url=req.full_url, auth=req.get_header("Authorization"), body=req.data, method=req.get_method())
+        return _Resp()
+    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+    monkeypatch.setenv("GITHUB_DISPATCH_TOKEN", "github_pat_TESTVALUE123")
+    with caplog.at_level("INFO"):
+        assert client.dispatch_relay(wait=True) == 204
+    assert seen["url"].endswith("/repos/swapnilbhatt-del/anchorline-pilot/actions/workflows/mail-relay.yml/dispatches")
+    assert seen["method"] == "POST" and seen["auth"] == "Bearer github_pat_TESTVALUE123" and b'"main"' in seen["body"]
+    assert "TESTVALUE" not in caplog.text
+
+
+def test_nudge_only_when_mail_has_waited(tmp_path, monkeypatch):
+    from anchorline.mail import client
+    conn = db.connect(tmp_path / "o.db")
+    db.migrate(conn)
+    calls = []
+    monkeypatch.setattr(client, "dispatch_relay", lambda wait=False: calls.append(1) or 0)
+    assert client.nudge_if_stuck(conn) is None                  # empty outbox
+    conn.execute("INSERT INTO outbox(message_id, created_at, to_addr, subject, text_body) VALUES "
+                 "('<a@x>', '2026-12-15T10:00:00+00:00', 'squad_1@pg27.mesaschool.co', 's', 't')")
+    assert client.nudge_if_stuck(conn) == 0 and calls == [1]    # old unsent row -> dispatch
+    conn.execute("UPDATE outbox SET sent_at='2026-12-15T10:01:00+00:00'")
+    assert client.nudge_if_stuck(conn) is None and calls == [1]  # sent -> nothing to do

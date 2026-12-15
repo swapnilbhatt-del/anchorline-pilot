@@ -24,7 +24,7 @@ from anchorline.config import load_settings
 from anchorline.engine import Engine
 from anchorline.ingest.feeds import MACRO_ETFS, EdgarClient, rss_items
 from anchorline.llm import LLM
-from anchorline.mail.client import MailClient
+from anchorline.mail.client import MailClient, nudge_if_stuck
 from anchorline.rules.email_handler import EmailHandler
 from anchorline.rules.store import RulesStore
 
@@ -100,6 +100,9 @@ def main() -> None:
         mconn.execute("INSERT INTO heartbeats(component, ts, info) VALUES ('worker', ?, 'alive') ON CONFLICT(component)"
                       " DO UPDATE SET ts=excluded.ts", (datetime.now(UTC).isoformat(),))
 
+    def relay_nudge():
+        nudge_if_stuck(mconn)
+
     def inbox():
         if not (settings.sender_email and settings.sender_app_password):
             return
@@ -164,6 +167,7 @@ def main() -> None:
     wk = "mon-fri"
     sched.add_job(guarded("heartbeat", heartbeat), IntervalTrigger(seconds=60), executor="mail")
     sched.add_job(guarded("inbox", inbox), IntervalTrigger(minutes=2), executor="mail")
+    sched.add_job(guarded("relay_nudge", relay_nudge), IntervalTrigger(minutes=10), executor="mail")
     sched.add_job(guarded("daily_report", daily_report), CronTrigger(hour=19, minute=30, timezone=tc.IST), executor="mail")
     sched.add_job(guarded("ingest", ingest), CronTrigger(day_of_week=wk, hour="8-15", minute="*/2", timezone=tc.NY))
     sched.add_job(guarded("decision_cycle", engine.decision_cycle, market_only=True),

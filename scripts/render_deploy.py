@@ -20,7 +20,8 @@ REPO = "https://github.com/swapnilbhatt-del/anchorline-pilot"
 SERVICE, DB = "anchorline-pilot", "anchorline-state"
 REGION = "virginia"
 SECRET_KEYS = ["ALPACA_API_KEY_ID", "ALPACA_API_SECRET_KEY", "GEMINI_API_KEY", "SENDER_EMAIL",
-               "SENDER_APP_PASSWORD", "EDGAR_USER_AGENT", "OUTBOX_TOKEN", "ANTHROPIC_API_KEY"]
+               "SENDER_APP_PASSWORD", "EDGAR_USER_AGENT", "OUTBOX_TOKEN", "ANTHROPIC_API_KEY", "GITHUB_DISPATCH_TOKEN"]
+OPTIONAL_KEYS = {"ANTHROPIC_API_KEY", "GITHUB_DISPATCH_TOKEN"}
 PLAIN = {"ALPACA_BASE_URL": "https://paper-api.alpaca.markets", "DATA_DIR": "/data", "RULES_PATH": "/data/rules.yaml",
          "REPORT_TO": "squad_1@pg27.mesaschool.co", "COMMAND_FROM": "squad_1@pg27.mesaschool.co",
          "IMAP_HOST": "imap.gmail.com", "SMTP_HOST": "smtp.gmail.com", "SMTP_PORT": "465", "HOSTING_USD_PER_DAY": "0",
@@ -88,7 +89,7 @@ def ensure_postgres(c, oid) -> str:
 
 
 def env_vars(db_url: str) -> list[dict]:
-    missing = [k for k in SECRET_KEYS[:-1] if not env.get(k)]
+    missing = [k for k in SECRET_KEYS if k not in OPTIONAL_KEYS and not env.get(k)]
     if missing:
         sys.exit(f"missing in .env: {missing}")
     out = dict(PLAIN)

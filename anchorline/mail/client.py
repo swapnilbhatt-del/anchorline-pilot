@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import email
+import urllib.error
 import imaplib
 import logging
 import os
@@ -45,6 +46,56 @@ def enqueue(conn, msg: EmailMessage, text: str, html: str | None) -> None:
                                              msg["Subject"], text, html, msg["In-Reply-To"]))
 
 
+RELAY_WORKFLOW = "mail-relay.yml"
+
+
+def dispatch_relay(wait: bool = False) -> int | None:
+    """Ask GitHub to run the mail-relay workflow now, instead of waiting for its unreliable cron.
+
+    Needs GITHUB_DISPATCH_TOKEN (fine-grained, Actions: read and write on this one repo). Returns the HTTP
+    status (204 = accepted) or None when no token is set. Never raises and never logs the token."""
+    import json
+    import threading
+    import urllib.request
+    token = os.environ.get("GITHUB_DISPATCH_TOKEN", "").strip()
+    if not token:
+        return None
+    repo = os.environ.get("GITHUB_RELAY_REPO", "swapnilbhatt-del/anchorline-pilot")
+    ref = os.environ.get("GITHUB_RELAY_REF", "main")
+    result: dict = {}
+
+    def _go():
+        req = urllib.request.Request(
+            f"https://api.github.com/repos/{repo}/actions/workflows/{RELAY_WORKFLOW}/dispatches",
+            data=json.dumps({"ref": ref}).encode(), method="POST",
+            headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json",
+                     "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "anchorline-pilot"})
+        try:
+            with urllib.request.urlopen(req, timeout=20) as r:
+                result["status"] = r.status
+        except urllib.error.HTTPError as e:
+            result["status"] = e.code
+        except Exception as e:          # network trouble: the periodic nudge retries later
+            result["status"] = -1
+            log.warning("relay dispatch failed: %s", type(e).__name__)
+        log.info('{"evt": "relay_dispatch", "status": %s}', result.get("status"))
+
+    if wait:
+        _go()
+        return result.get("status")
+    threading.Thread(target=_go, daemon=True).start()
+    return 0
+
+
+def nudge_if_stuck(conn, min_age_s: int = 180) -> int | None:
+    """Backup for a lost dispatch: if mail has waited in the outbox for over min_age_s, ask GitHub again."""
+    from datetime import datetime, timedelta, timezone
+    cutoff = (datetime.now(timezone.utc) - timedelta(seconds=min_age_s)).isoformat()
+    n = conn.execute("SELECT COUNT(*) FROM outbox WHERE sent_at IS NULL AND attempts < 5 AND created_at < ?",
+                     (cutoff,)).fetchone()[0]
+    return dispatch_relay() if n else None
+
+
 class MailClient:
     def __init__(self, settings, kv_get, kv_set, outbox_conn=None):
         self.s = settings
@@ -68,6 +119,7 @@ class MailClient:
                 log.warning("SMTP unavailable (%s); queueing for the relay", type(e).__name__)
         enqueue(self.outbox_conn, msg, text, html)
         log.info('{"evt": "email_queued", "subject": "%s"}', subject.replace('"', "'"))
+        dispatch_relay()
         return mid
 
     # ------------------------------------------------------------------ read

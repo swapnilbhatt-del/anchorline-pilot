@@ -45,6 +45,8 @@ services:
         sync: false
       - key: OUTBOX_TOKEN
         sync: false
+      - key: GITHUB_DISPATCH_TOKEN
+        sync: false
       - key: SENDER_EMAIL
         sync: false
       - key: SENDER_APP_PASSWORD
