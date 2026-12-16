@@ -69,7 +69,7 @@ Registry: `sources` table seeded from [config/sources.yaml](config/sources.yaml)
 
 1. Inbox polled every 2 min (IMAP, read-only, UID cursor; mail older than first start is never replayed).
 2. Accepted only if the single From address is `squad_1@pg27.mesaschool.co` **and** Google's `Authentication-Results` shows DMARC or DKIM pass for that domain. Anything else is logged as ignored and gets no reply.
-3. `PAUSE` / `RESUME` alone in the subject or first line are handled without the LLM. Otherwise Claude parses the email into `{key, value}` changes against a whitelist; `rules/store.validate_change()` decides. Hard-rule conflicts and ambiguous requests get a reply asking for clarification, and the previous rules stay.
+3. `PAUSE` / `RESUME` alone in the subject or first line are handled without the LLM. Otherwise the LLM (Gemini, or Claude if a key is set) parses the email into `{key, value}` changes against a whitelist; `rules/store.validate_change()` decides. Hard-rule conflicts and ambiguous requests get a reply asking for clarification, and the previous rules stay.
 4. Accepted changes are appended to `rules.yaml` as a new version with effective time, applied time and the original text, and acknowledged by email within minutes. Rules are looked up by effective time, so changes apply from then on and never retroactively.
 
 ## Schedule (timezone database, no hard-coded offsets)
